@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Harbor Crane</title>
+<meta name="author" content="Deploy on Fridays">
+<script>
+// Keyboard for a game inside somebody else's page (a portal's iframe, a contest gallery); build_platforms.py puts this
+// in front of the platform adapter (Playgama, web). The frame must hold focus, or keys go to the page around it: take it
+// at load and on every press. Some games read letters from e.key, which on a Cyrillic (or any non-Latin) layout is not
+// 'a'..'z'; this listener runs before the game's (it is added first, in the capture phase) and gives such an event the
+// Latin letter of the physical key (e.code KeyA..KeyZ).
+(function () {
+  const takeFocus = () => { try { window.focus(); } catch (e) { /* ignore */ } };
+  window.addEventListener('load', takeFocus);
+  window.addEventListener('pointerdown', takeFocus, true);
+  const latinKey = (e) => {
+    const m = /^Key([A-Z])$/.exec(e.code || '');
+    if (!m || typeof e.key !== 'string' || e.key.length !== 1 || /[A-Za-z]/.test(e.key) || e.ctrlKey || e.metaKey) return;
+    try { Object.defineProperty(e, 'key', { value: e.shiftKey ? m[1] : m[1].toLowerCase() }); } catch (err) { /* ignore */ }
+  };
+  window.addEventListener('keydown', latinKey, true);
+  window.addEventListener('keyup', latinKey, true);
+})();
+// Host adapter for a plain web page: no portal, no ads, no outside requests. build_platforms.py puts this file in place
+// of the CrazyGames script, so a game runs on any static host, inside somebody else's iframe, or from a downloaded zip.
+// The games talk to the same small slice of the CrazyGames SDK v3 surface as on the portals.
+(function () {
+  // Saves: localStorage, or memory where the browser denies it (a sandboxed iframe, blocked site data), so one session works.
+  const memory = {};
+  let disk = null;
+  try { const t = '__web_test'; window.localStorage.setItem(t, '1'); window.localStorage.removeItem(t); disk = window.localStorage; } catch (e) { disk = null; }
+  const data = {
+    getItem(k) { if (k in memory) return memory[k]; try { return disk ? disk.getItem(k) : null; } catch (e) { return null; } },
+    setItem(k, v) { try { if (disk) { disk.setItem(k, String(v)); delete memory[k]; return; } } catch (e) { /* full or gone */ } memory[k] = String(v); },
+    removeItem(k) { delete memory[k]; try { if (disk) disk.removeItem(k); } catch (e) { /* ignore */ } },
+    clear() { for (const k in memory) delete memory[k]; try { if (disk) disk.clear(); } catch (e) { /* ignore */ } },
+  };
+
+  // Keys (focus inside an iframe, letters on a non-Latin layout): tools/platforms/keys.js, put in front of this file.
+
+  const nothing = () => {};
+  window.GameHost = { SDK: {
+    environment: 'web',
+    init() { return Promise.resolve(); },
+    game: { settings: { muteAudio: false }, addSettingsChangeListener: nothing, loadingStart: nothing, loadingStop: nothing, gameplayStart: nothing, gameplayStop: nothing, happytime: nothing },
+    ad: { requestAd(type, cbs) { if (cbs && cbs.adError) cbs.adError({ code: 'unavailable', message: 'no ads' }); } },   // the build has ads off
+    // the browser's language when it is one the store text promises (Spanish, Portuguese), English otherwise: a
+    // judge with a Spanish or Portuguese browser gets that translation, a Russian one still gets English; ?lang= wins
+    user: { systemInfo: { locale: (() => {
+      const l = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+      return /^(es|pt)\b/i.test(l) ? l : 'en-US';
+    })() } },
+    data,
+  } };
+})();
+</script>
+<style>
+:root{
+  --sat:env(safe-area-inset-top,0px); --sar:env(safe-area-inset-right,0px); --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px);
+  --ink:#1c2533; --paper:#f3efe6; --paper-d:#e3dccb; --blue:#2b6fd6; --red:#e0523c; --gold:#f0b429; --green:#3aa266; --teal:#1f9c9c; --dim:#6f7a8c; --rust:#c45a2c;
+  --font:'Trebuchet MS','Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  --ui:1;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#13213a;color:var(--ink);font-family:var(--font);
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+.hidden{display:none!important}
+button{font-family:var(--font);cursor:pointer;-webkit-tap-highlight-color:transparent;color:var(--ink)}
+/* UI scale on big screens (--ui from layout()): CSS zoom re-lays the HUD and panels at a larger size, so text stays crisp. */
+#hud,#pads,.panel,#hint,#toast,.topbar,.menubtns,#keys,#event{zoom:var(--ui,1)}
+/* ---------- HUD ---------- */
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(6px + var(--sat)) 8px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:6px;z-index:6;pointer-events:none}
+#hud>*{pointer-events:auto}
+.card{background:rgba(243,239,230,.94);border:2px solid var(--ink);border-radius:12px;padding:5px 10px;color:var(--ink);box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.hudL{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.hudL b{font-size:15px;white-space:nowrap}
+.hudL small{font-size:11px;color:var(--dim);font-weight:700;white-space:nowrap}
+.hudC{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+.stat{display:flex;flex-direction:column;align-items:center;line-height:1.1;min-width:58px;padding:4px 8px}
+.stat b{font-size:18px;font-variant-numeric:tabular-nums}
+.stat small{font-size:10px;color:var(--dim);font-weight:900;letter-spacing:.5px;text-transform:uppercase}
+.stat.warn b{color:var(--red)}
+.ib{width:38px;height:38px;border-radius:10px;border:2px solid var(--ink);background:var(--paper);font-size:16px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;padding:0;color:var(--ink);flex:0 0 auto;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+.ib svg{width:20px;height:20px}
+.ib:active{transform:translateY(2px);box-shadow:none}
+.ib.on{background:var(--gold)}
+@media (orientation:portrait){#toast{top:calc(132px + var(--sat))}#hint{top:calc(132px + var(--sat))}}
+#hudR{display:flex;gap:6px;align-items:flex-start}
+#keys{position:fixed;left:50%;bottom:calc(8px + var(--sab));transform:translateX(-50%);z-index:5;font-size:12px;font-weight:700;color:#cfdcf2;background:rgba(19,33,58,.7);border-radius:10px;padding:4px 10px;white-space:nowrap;pointer-events:none}
+#keys kbd{background:#fff;color:var(--ink);border-radius:4px;padding:0 5px;font:900 11px var(--font);margin:0 1px}
+/* ---------- touch pads ---------- */
+#pads{position:fixed;left:0;right:0;bottom:0;padding:0 calc(8px + var(--sal)) calc(8px + var(--sab)) calc(8px + var(--sar));display:flex;justify-content:space-between;align-items:flex-end;z-index:6;pointer-events:none}
+.pad{display:flex;gap:8px;pointer-events:auto}
+.pad button,#btnGrab{width:62px;height:62px;border-radius:16px;border:3px solid var(--ink);background:rgba(243,239,230,.9);font-size:26px;font-weight:900;color:var(--ink);box-shadow:0 4px 0 rgba(0,0,0,.4);touch-action:none;display:flex;align-items:center;justify-content:center;padding:0}
+.pad button.on,#btnGrab.on{background:var(--gold);transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.4)}
+#btnGrab{width:96px;height:62px;font-size:16px;letter-spacing:1px;background:var(--gold);pointer-events:auto}
+#btnGrab.held{background:var(--teal);color:#fff}
+/* ---------- event popup ---------- */
+#event{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;background:var(--paper);border:3px solid var(--red);border-radius:16px;padding:12px 16px;text-align:center;box-shadow:0 8px 0 rgba(0,0,0,.35),0 18px 40px rgba(0,0,0,.4);width:min(420px,92vw)}
+#event h3{margin:0 0 4px;font-size:20px;color:var(--red);letter-spacing:1px}
+#event p{margin:0 0 10px;font-size:14px;font-weight:700;color:var(--dim)}
+/* ---------- screens ---------- */
+#ui{position:fixed;inset:0;pointer-events:none;z-index:7}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;
+  padding:calc(10px + var(--sat)) calc(10px + var(--sar)) calc(10px + var(--sab)) calc(10px + var(--sal))}
+.dim{background:radial-gradient(ellipse at center,rgba(10,18,32,.3),rgba(10,18,32,.8))}
+.panel{background:var(--paper);border:3px solid var(--ink);border-radius:18px;box-shadow:0 8px 0 rgba(0,0,0,.35),0 18px 40px rgba(0,0,0,.4);color:var(--ink);
+  padding:14px 18px;width:min(560px,100%);max-height:100%;overflow-y:auto;position:relative;scrollbar-width:thin;scrollbar-color:rgba(28,37,51,.5) transparent}
+.panel::-webkit-scrollbar{width:6px}.panel::-webkit-scrollbar-thumb{background:rgba(28,37,51,.5);border-radius:3px}
+.panel.wide{width:min(860px,100%)}
+.hdr{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.hdr h2{margin:0;flex:1;font-size:22px;letter-spacing:1.5px;text-transform:uppercase;text-align:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:3px solid var(--ink);border-radius:14px;padding:10px 18px;min-height:46px;
+  font-size:17px;font-weight:900;letter-spacing:.5px;color:var(--ink);background:var(--gold);box-shadow:0 5px 0 var(--ink);text-transform:uppercase;transition:transform .05s;position:relative}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
+.btn.blue{background:var(--blue);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.btn.red{background:var(--red);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.btn.green{background:var(--green);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.btn.teal{background:var(--teal);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.btn.ghost{background:#fff}
+.btn.small{font-size:14px;padding:7px 12px;min-height:40px;border-radius:10px}
+.btn:disabled{filter:grayscale(.8) opacity(.6);cursor:default;transform:none}
+.btn .adic{width:20px;height:20px;flex:0 0 20px}
+.row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.note{font-size:13px;color:var(--dim);text-align:center;margin:8px 0 0;line-height:1.35;font-weight:700}
+/* menu */
+#scrMenu{justify-content:flex-end;padding-bottom:calc(18px + var(--sab))}
+.logo{position:absolute;top:calc(7% + var(--sat));left:0;right:0;text-align:center;pointer-events:none}
+.logo h1{margin:0;font-size:clamp(36px,8vw,84px);line-height:.95;font-weight:900;letter-spacing:4px;color:#fff;text-shadow:4px 4px 0 var(--rust)}
+.logo p{margin:10px 0 0;font-weight:900;font-size:clamp(13px,2.2vw,18px);color:#cfe0ff}
+.menubtns{display:grid;grid-template-columns:repeat(2,minmax(150px,230px));gap:10px;pointer-events:auto}
+.menubtns .btn{min-height:56px;font-size:19px}
+.menubtns .btn.big{grid-column:1/-1;min-height:66px;font-size:24px;flex-direction:column;gap:0;line-height:1.05}
+.menubtns .btn.big small,.menubtns .btn.col small{font-size:12px;letter-spacing:.3px;text-transform:none;font-weight:700}
+.menubtns .btn.col{flex-direction:column;gap:0;line-height:1.05}
+.menubtns .mini{grid-column:1/-1;display:flex;gap:8px;justify-content:center}
+.menubtns .mini .btn{flex:1;min-height:42px;font-size:13px;padding:6px 8px}
+.topbar{position:absolute;top:calc(10px + var(--sat));right:calc(10px + var(--sar));display:flex;gap:8px;align-items:center}
+.pill{position:absolute;top:-9px;right:-8px;background:var(--red);color:#fff;border:2px solid var(--ink);border-radius:999px;font-size:11px;padding:1px 8px;font-weight:900;letter-spacing:0;text-transform:none}
+.credits{display:inline-flex;align-items:center;gap:6px;font-weight:900;font-size:14px;background:#0a1424;color:#fff;border-radius:999px;padding:5px 12px;white-space:nowrap;border:2px solid #2c4162}
+.credits i{font-style:normal;color:var(--gold)}
+/* ports */
+.ports{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.port{border:3px solid var(--ink);border-radius:12px;background:#fff;padding:8px 10px;text-align:left;box-shadow:0 4px 0 var(--ink);position:relative}
+.port.lock{opacity:.55}
+.port b{display:block;font-size:16px}
+.port small{display:block;font-size:12px;color:var(--dim);font-weight:700;line-height:1.3;margin:2px 0 6px}
+.port .haz{font-size:12px;font-weight:900;color:var(--rust);margin-bottom:6px}
+.contracts{display:flex;gap:6px}
+.contract{flex:1;border:2px solid var(--ink);border-radius:9px;background:var(--paper);padding:5px 4px;text-align:center;font-weight:900;font-size:12px;line-height:1.2;min-height:48px;cursor:pointer}
+.contract:active{transform:translateY(2px)}
+.contract.lock{opacity:.5;cursor:default}
+.contract .stars{display:block;font-size:13px;letter-spacing:1px;color:#b8860b}
+.contract .t{display:block;font-size:10px;color:var(--dim)}
+.port .lk{position:absolute;right:10px;top:10px;background:var(--ink);color:#fff;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:900}
+/* upgrades */
+.ups{display:flex;flex-direction:column;gap:8px}
+.up{display:flex;align-items:center;gap:10px;border:2px solid var(--ink);border-radius:12px;background:#fff;padding:8px 10px}
+.up .ic{font-size:28px;width:40px;text-align:center}
+.up .tx{flex:1;min-width:0}
+.up .tx b{display:block;font-size:15px}
+.up .tx small{display:block;font-size:12px;color:var(--dim);font-weight:700;line-height:1.3}
+.up .lvl{font-size:12px;font-weight:900;color:var(--teal);letter-spacing:1px}
+/* result */
+.result{text-align:center}
+.result h2{font-size:22px;margin:0;letter-spacing:1px}
+.result .sub{font-size:13px;color:var(--dim);font-weight:700;margin:2px 0 4px}
+.result .stars{font-size:40px;letter-spacing:4px;line-height:1.1;color:#b8860b}
+.result .score{font-size:48px;font-weight:900;line-height:1;margin:2px 0;color:var(--blue)}
+.result .score small{font-size:16px;color:var(--dim)}
+.breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:8px 0}
+.bd{background:#fff;border:2px solid rgba(28,37,51,.2);border-radius:10px;padding:6px 8px;text-align:center}
+.bd b{display:block;font-size:18px}
+.bd small{font-size:10px;color:var(--dim);font-weight:900;text-transform:uppercase;letter-spacing:.3px}
+.bd.bad b{color:var(--red)}.bd.good b{color:var(--green)}
+.earn{display:flex;justify-content:center;align-items:center;gap:8px;font-size:16px;font-weight:900;margin:6px 0 4px;color:#8a5a00}
+.share{font:13px/1.3 ui-monospace,Menlo,Consolas,monospace;background:#fff;border:2px dashed rgba(28,37,51,.3);border-radius:10px;padding:8px 10px;margin:4px auto 6px;white-space:pre;display:block;width:max-content;max-width:100%;text-align:left;user-select:text;-webkit-user-select:text}
+/* daily */
+.dailycard{display:flex;gap:12px;align-items:center;border:3px solid var(--ink);border-radius:14px;background:#fff;padding:10px;margin-bottom:10px}
+.dailycard .txt{flex:1;font-size:13px;font-weight:700;color:var(--dim);line-height:1.35}
+.dailycard .txt b{font-size:17px;display:block;color:var(--ink)}
+.dailycard .glyph{font-size:34px}
+.streak{display:flex;gap:6px;justify-content:center;margin:6px 0 10px}
+.streak i{width:30px;height:30px;border-radius:50%;border:2px solid var(--ink);background:#fff;font-style:normal;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:12px}
+.streak i.on{background:var(--gold)}
+/* help */
+.help p{margin:6px 0;font-size:14px;line-height:1.4}
+kbd{display:inline-block;min-width:22px;padding:1px 6px;border:2px solid var(--ink);border-bottom-width:4px;border-radius:6px;background:#fff;font:900 12px var(--font);text-align:center;margin:1px}
+#scrPause .panel{width:min(400px,100%);text-align:center}
+#scrPause .btn{width:100%;margin:5px 0}
+/* tutorial + toast */
+#hint{position:fixed;left:50%;top:calc(66px + var(--sat));transform:translateX(-50%);z-index:9;max-width:min(92vw,560px);text-align:center;
+  background:var(--ink);color:#fff;border:3px solid var(--gold);border-radius:14px;padding:8px 14px;font-weight:900;font-size:clamp(13px,2vw,16px);line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.45);pointer-events:none}
+#hint b{color:var(--gold)}
+#hint .skip{pointer-events:auto;display:inline-block;margin-left:10px;font-size:13px;color:#bcd0ff;text-decoration:underline;cursor:pointer}
+#tutHand{position:fixed;left:0;top:0;width:46px;height:46px;pointer-events:none;z-index:12;display:none;filter:drop-shadow(0 3px 3px rgba(0,0,0,.5))}
+#tutHand.show{display:block}
+#tutHand svg{width:100%;height:100%;animation:handTap 1.1s ease-in-out infinite}
+@keyframes handTap{0%,100%{transform:translate(6px,10px)}50%{transform:translate(0,0)}}
+#toast{position:fixed;left:50%;top:calc(66px + var(--sat));transform:translateX(-50%);z-index:12;background:var(--ink);color:#fff;border:2px solid var(--gold);
+  border-radius:12px;padding:8px 16px;font-weight:900;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+#toast.show{opacity:1}
+#adBlock{position:fixed;inset:0;z-index:20;background:transparent}
+@media (max-width:520px){.stat{min-width:48px;padding:3px 6px}.stat b{font-size:15px}.hudL b{font-size:13px}.pad button,#btnGrab{width:54px;height:54px}#btnGrab{width:84px}}
+@media (max-height:560px){
+  .logo{top:calc(3% + var(--sat))}.logo h1{font-size:min(8vw,14vh);letter-spacing:3px}.logo p{margin-top:3px;font-size:12px}
+  .menubtns{gap:7px}.menubtns .btn{min-height:44px;font-size:16px;padding:6px 12px}.menubtns .btn.big{min-height:52px;font-size:20px}
+  #scrMenu{padding-bottom:calc(8px + var(--sab))}
+  .panel{padding:10px 14px}.hdr{margin-bottom:8px}.hdr h2{font-size:18px}
+  .result .score{font-size:36px}.result .stars{font-size:30px}
+  #hint{top:calc(58px + var(--sat));font-size:13px;padding:6px 12px}
+}
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0"></canvas>
+<div id="hud" class="hidden">
+  <div class="card hudL"><b id="hudPort">Port Marrow</b><small id="hudSub"></small></div>
+  <div class="hudC">
+    <div class="card stat"><b id="stClock">0:00</b><small id="stClockL">left</small></div>
+    <div class="card stat"><b id="stBoxes">0/6</b><small>loaded</small></div>
+    <div class="card stat" id="stListCard"><b id="stList">0&#xB0;</b><small>list</small></div>
+    <div class="card stat"><b id="stScore">0</b><small>score</small></div>
+  </div>
+  <div id="hudR"><button class="ib hidden" id="btnTwin" aria-label="Twin lift" title="Twin lift (T)">&#x26D3;</button><button class="ib" id="btnHelp" aria-label="How to play">?</button><button class="ib" id="btnPause" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg></button></div>
+</div>
+<div id="keys" class="hidden"><kbd>&#x2190;</kbd><kbd>&#x2192;</kbd> trolley &#xB7; <kbd>&#x2191;</kbd><kbd>&#x2193;</kbd> hoist &#xB7; <kbd>Space</kbd> grab / release &#xB7; <kbd>Esc</kbd> pause</div>
+<div id="pads" class="hidden">
+  <div class="pad"><button id="padL" aria-label="Trolley left">&#x25C0;</button><button id="padR" aria-label="Trolley right">&#x25B6;</button></div>
+  <button id="btnGrab">GRAB</button>
+  <div class="pad"><button id="padU" aria-label="Hoist up">&#x25B2;</button><button id="padD" aria-label="Lower">&#x25BC;</button></div>
+</div>
+<div id="event" class="hidden"><h3 id="evTitle"></h3><p id="evText"></p><div class="row" id="evBtns"></div></div>
+<div id="hint" class="hidden"></div>
+<div id="tutHand" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M14 4c-2.2 0-4 1.8-4 4v21l-2.6-2.6c-1.6-1.6-4.1-1.6-5.6 0-1.5 1.5-1.6 3.9-.2 5.5l9.6 10.9c1.9 2.2 4.6 3.4 7.5 3.4h11.8c5 0 9-4 9-9V23c0-2.2-1.8-4-4-4-.8 0-1.5.2-2 .6V19c0-2.2-1.8-4-4-4-1 0-1.9.4-2.6 1-.6-1.5-2.1-2.6-3.8-2.6-.8 0-1.6.2-2.2.6V8c0-2.2-1.8-4-4-4z" fill="#fff" stroke="#1c2533" stroke-width="2.4" stroke-linejoin="round"/><path d="M18 22v9M24 21v10M30 23v8" stroke="#1c2533" stroke-width="2" stroke-linecap="round" opacity=".55"/></svg></div>
+<div id="ui">
+  <div id="scrMenu" class="screen hidden">
+    <div class="logo"><h1>HARBOR CRANE</h1><p id="menuTag"></p></div>
+    <div class="topbar"><span class="credits"><i>&#x2699;</i><span id="mCredits">0</span> cr</span><button class="ib" id="btnMute" aria-label="Sound"></button></div>
+    <div class="menubtns">
+      <button class="btn big" id="mDaily" style="position:relative">Daily manifest<small id="mDailySub"></small></button>
+      <button class="btn blue col" id="mPlay">Contracts<small id="mPlaySub"></small></button>
+      <button class="btn teal" id="mUpgrades">Upgrades</button>
+      <div class="mini"><button class="btn ghost" id="mHelp">How to play</button></div>
+    </div>
+  </div>
+  <div id="scrPorts" class="screen dim hidden"><div class="panel wide">
+    <div class="hdr"><button class="ib" data-back aria-label="Back">&#8592;</button><h2>Contracts</h2><span class="credits"><i>&#x2605;</i><span id="pStars">0</span></span></div>
+    <div class="ports" id="portGrid"></div>
+    <p class="note" id="pNote"></p>
+  </div></div>
+  <div id="scrUpgrades" class="screen dim hidden"><div class="panel">
+    <div class="hdr"><button class="ib" data-back aria-label="Back">&#8592;</button><h2>Upgrades</h2><span class="credits"><i>&#x2699;</i><span id="uCredits">0</span> cr</span></div>
+    <div class="ups" id="upList"></div>
+    <p class="note">Credits come from contract scores. Upgrades apply everywhere, including the daily manifest.</p>
+  </div></div>
+  <div id="scrDaily" class="screen dim hidden"><div class="panel">
+    <div class="hdr"><button class="ib" data-back aria-label="Back">&#8592;</button><h2>Daily manifest</h2><span style="width:38px"></span></div>
+    <div class="dailycard"><div class="glyph">&#x1F6A2;</div><div class="txt" id="dailyTxt"></div></div>
+    <div class="streak" id="dailyStreak"></div>
+    <div class="row"><button class="btn" id="dailyGo" style="min-width:220px">Start shift</button></div>
+    <p class="note" id="dailyNote"></p>
+  </div></div>
+  <div id="scrHelp" class="screen dim hidden"><div class="panel help">
+    <div class="hdr"><button class="ib" data-back aria-label="Back">&#8592;</button><h2>How to play</h2><span style="width:38px"></span></div>
+    <div id="helpBody"></div>
+  </div></div>
+  <div id="scrResult" class="screen dim hidden"><div class="panel result" id="resPanel"></div></div>
+  <div id="scrPause" class="screen dim hidden"><div class="panel">
+    <h2 style="margin:0 0 10px;font-size:26px;letter-spacing:3px">PAUSED</h2>
+    <button class="btn" id="pResume">Resume</button>
+    <button class="btn ghost" id="pSound">Sound: On</button>
+    <button class="btn ghost" id="pShake">Screen shake: On</button>
+    <button class="btn ghost" id="pRestart">Restart contract</button>
+    <button class="btn ghost" id="pHelp">How to play</button>
+    <button class="btn red" id="pQuit">Quit to menu</button>
+  </div></div>
+</div>
+<div id="toast"></div>
+<div id="adBlock" class="hidden"></div>
+<script>
+'use strict';
+/* =====================================================================
+   HARBOR CRANE \u2014 load the ship without rolling it.
+   Single file, Canvas 2D, WebAudio. No assets.
+
+   SCENE. Side view across a quay: the yard with container stacks on the left, the ship's cross-section floating on the
+   right, a gantry crane spanning both. Move the trolley along the boom, lower the cable, lock the spreader onto a
+   container, carry it over the ship and drop it into the slot the manifest asks for. Every box placed off the centre
+   line lists the ship; past 14\u00B0 the top boxes on the low side break loose and slide into the water, past 30\u00B0 the
+   ship capsizes. Wind gusts swing the load, waves roll the ship, fragile boxes crack on hard landings, hazmat boxes
+   lost overboard end the contract. Score by time, placement accuracy and damage. Six ports with new hazards, three
+   contracts each; credits buy crane upgrades (sway damping, speed, a twin-lift spreader); a daily manifest with a
+   shared seed, a streak and a share card.
+   PHYSICS. Fixed 1/120 s steps. Verlet points with distance constraints: the cable is a 10-segment rope whose rest
+   length is the hoist; the spreader is a bar hung from the rope end; a box is 4 points + 6 constraints; collisions are
+   point-vs-shape (quay, hull polygon in the ship frame, other boxes as oriented rectangles) with static/kinetic
+   friction. The ship is one rigid body with a roll spring: torque = \u03A3 m\u00B7g\u00B7(x \u2212 x_ship) from everything resting on it,
+   minus K\u00B7\u03B8 + C\u00B7\u03C9, plus wave forcing. Accepted boxes snap to the cell guides and ride with the ship.
+   Sections: 1 utils \u00B7 2 text \u00B7 3 platform+store \u00B7 4 save \u00B7 5 audio \u00B7 6 ports+contracts \u00B7 7 physics + autopilot \u00B7
+   8 game state (contract flow, grab/place, scoring, events) \u00B7 9 render \u00B7 10 UI \u00B7 11 input \u00B7 12 tutorial \u00B7 13 loop/boot/debug
+   ===================================================================== */
+
+// =====================================================================
+// 1. UTILS
+// =====================================================================
+const DEBUG = /[?&#]debug\b/.test(location.search + location.hash);
+const NOSAVE = /[?&]nosave\b/.test(location.search);
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const TAU = Math.PI * 2;
+function mulberry32(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function localDate(d = new Date()) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dayDiff(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5); }
+function fmtDate(dateStr) { const d = new Date(dateStr + 'T12:00:00'); return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]; }
+const fmtTime = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const isTouch = () => ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+let usedTouch = false;
+function toast(msg, sec = 2.2) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), sec * 1000); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// =====================================================================
+// 2. TEXT (English; all on-screen strings live here)
+// =====================================================================
+const TXT = {
+  tag: ['Load the ship. Do not roll it.', 'Every box leans the ship a little more.', 'The clock does not care about the swing.'],
+  daily: 'Daily manifest', contracts: 'Contracts', upgrades: 'Upgrades', help: 'How to play', menu: 'Menu', back: 'Back', retry: 'Retry', next: 'Next contract', resume: 'Resume', quit: 'Quit to menu', restart: 'Restart contract',
+  soundOn: 'Sound: On', soundOff: 'Sound: Off', shakeOn: 'Screen shake: On', shakeOff: 'Screen shake: Off',
+  left: 'left', elapsed: 'time', loaded: 'loaded', list: 'list', score: 'score',
+  dailyNew: 'NEW', dailyDone: 'Today: {t} \u00B7 {s}', dailySub: '{port} \u00B7 {n} boxes', dailyNote: 'The same manifest for every player today. One shift, your time on the card. Come back tomorrow for a new one.', streakDays: '{n}-day streak', comeBack: 'Come back tomorrow for a new manifest!',
+  contractName: 'Contract {n}', lockedPort: 'Clear two contracts in {p} first', lockedContract: 'Finish the previous contract',
+  hazWind: 'gusts', hazWaves: 'swell', hazFragile: 'fragile', hazHeavy: 'heavy', hazHazmat: 'hazmat', hazNight: 'night shift',
+  resultDone: 'Contract complete', resultFail: 'Contract failed', failTime: 'Out of time', failCapsize: 'The ship capsized', failHazmat: 'Hazmat overboard: the harbour is closed', failLost: 'Too many containers lost',
+  bdTime: 'time', bdPar: 'par', bdPlaced: 'placed', bdPerfect: 'perfect drops', bdDamage: 'damage', bdCredits: 'credits earned', bdBest: 'best',
+  newBest: 'New best time!', sTime: 'Beat par for 2 stars, no damage for 3.',
+  evLost: 'Container overboard!', evLostTxt: '{box} sank. A replacement arrives at the quay in a moment.', evCrack: 'Fragile container cracked!', evCrackTxt: 'It landed too hard. Damage noted.', evSlide: 'Cargo sliding!', evSlideTxt: 'The list passed 14\u00B0. Load the other side.',
+  retryBox: 'Retry this container', retryNote: 'Watch an ad to undo the loss: the container is back on the quay, no damage.', carryOn: 'Carry on', noAd: 'No ad available right now', adblock: 'ad blocker on',
+  copy: 'Copy result', copied: 'Copied!', copyFail: 'Select the text to copy it',
+  wrongSlot: 'Wrong slot: that colour belongs elsewhere', noSupport: 'Nothing under it: fill the lower tier first', placed: 'Placed', perfect: 'Perfect drop!', twinLift: 'Twin lift',
+  upDamp: 'Anti-sway damping', upDampTxt: 'The load settles faster after every move.', upSpeed: 'Drive motors', upSpeedTxt: 'Faster trolley and hoist.', upTwin: 'Twin-lift spreader', upTwinTxt: 'Toggle it (T or the chain button) to lock two stacked containers at once and drop them into two tiers.', upMax: 'MAX', upBuy: 'Buy \u00B7 {c} cr', upOwned: 'Owned',
+  t1: 'Welcome aboard. Drive the trolley over the <b>yellow container</b> with <b>\u2190</b> <b>\u2192</b> (hold the pad buttons on touch).',
+  t2: 'Lower the spreader with <b>\u2193</b> until it sits on the container.',
+  t3: 'Press <b>Space</b> (or GRAB) to lock on.',
+  t4: 'Hoist with <b>\u2191</b> and carry it over the ship. The load swings: stop early and let it settle over the <b>glowing slot</b>.',
+  t5: 'Lower it into the slot and <b>release</b>. A gentle drop scores more.',
+  t6: 'The ship lists toward the weight. <b>Load the other side next</b> and keep the list meter out of the red.',
+  tutDone: 'You know the crane. Six ports, upgrades and the daily manifest are waiting.', skip: 'Skip',
+  helpHtml: '<p><b>The job:</b> move every container from the quay into the slot of the same colour on the ship. <b>Trolley</b> left/right, <b>hoist</b> up/down, <b>grab</b> when the spreader rests on a box, release over the slot. Fill the lower tier before the upper one.</p>' +
+    '<p><b>The list:</b> the ship rolls toward the weight. Alternate sides. Past <b>14\u00B0</b> the top boxes on the low side break loose and slide into the water; past 30\u00B0 she capsizes. Heavy boxes (dark) count double.</p>' +
+    '<p><b>Hazards:</b> gusts swing the load, swell rolls the ship, fragile boxes (glass) crack on hard landings, a hazmat box (\u26A0) lost overboard ends the contract. Lost boxes are replaced at the quay, three losses end the contract.</p>' +
+    '<p><b>Score:</b> 100 per box, +50 for a perfect drop, a time bonus under par, \u2212100 per damage. Stars: finish, beat par, no damage. Credits buy upgrades.</p>' +
+    '<p>Keys: <kbd>\u2190</kbd><kbd>\u2192</kbd> or <kbd>A</kbd><kbd>D</kbd> trolley, <kbd>\u2191</kbd><kbd>\u2193</kbd> or <kbd>W</kbd><kbd>S</kbd> hoist, <kbd>Space</kbd> grab, <kbd>T</kbd> twin lift (once bought), <kbd>R</kbd> restart, <kbd>Esc</kbd> pause, <kbd>M</kbd> mute. Gamepad: left stick and A.</p>',
+  tips: ['Tip: brake early. The load keeps swinging after the trolley stops.', 'Tip: a box dropped from a height counts as damage. Lower it until it touches.', 'Tip: load the centre rows first, then alternate the outer rows.', 'Tip: on a gust, wait for the swing to pass the bottom before releasing.', 'Tip: fragile boxes want a landing under 2 m/s.'],
+  rotate: 'Turn your phone sideways for the full quay.',
+};
+function tr(k, vars) { let s = TXT[k] != null ? TXT[k] : k; if (vars) s = s.replace(/\{(\w+)\}/g, (m, v) => v in vars ? vars[v] : m); return s; }
+
+// =====================================================================
+// 3. PLATFORM: CrazyGames SDK v3 (optional) + storage
+// =====================================================================
+// The SDK is used only when init() succeeds within 4 s and its environment is not 'disabled'.
+// From file://, offline or when blocked, the game runs on plain browser APIs.
+const Platform = { sdk: null, gameplay: false, forceMute: false, loading: false };
+function sdkCall(fn) {
+  if (!Platform.sdk) return undefined;
+  try { return fn(Platform.sdk); } catch (e) { return undefined; }
+}
+async function initPlatform() {
+  let SDK = null;
+  try { SDK = window.GameHost && window.GameHost.SDK; } catch (e) { SDK = null; }
+  if (!SDK) return;
+  let ok = false;
+  try {
+    ok = await Promise.race([
+      Promise.resolve().then(() => SDK.init()).then(() => true, () => false),
+      new Promise(r => setTimeout(() => r(false), 4000)),
+    ]);
+  } catch (e) { ok = false; }
+  let env = 'disabled';
+  try { env = SDK.environment; } catch (e) { env = 'disabled'; }
+  if (!ok || !env || env === 'disabled') return;
+  Platform.sdk = SDK;
+  sdkCall(sdk => { sdk.game.loadingStart(); Platform.loading = true; });
+  sdkCall(sdk => { Platform.forceMute = !!(sdk.game.settings && sdk.game.settings.muteAudio); });
+  sdkCall(sdk => sdk.game.addSettingsChangeListener(st => {
+    try { Platform.forceMute = !!((st && 'muteAudio' in st) ? st.muteAudio : sdk.game.settings.muteAudio); } catch (e) { /* ignore */ }
+    applyMute();
+  }));
+}
+function loadingDone() {
+  if (!Platform.loading) return;
+  Platform.loading = false;
+  sdkCall(sdk => sdk.game.loadingStop());
+}
+// gameplayStart/Stop only fire on real transitions (never two starts or two stops in a row).
+function setGameplay(on) {
+  on = !!on;
+  if (Platform.gameplay === on) return;
+  Platform.gameplay = on;
+  if (on && !Platform.playT0) Platform.playT0 = Date.now();
+  sdkCall(sdk => (on ? sdk.game.gameplayStart() : sdk.game.gameplayStop()));
+}
+function happytime() { sdkCall(sdk => sdk.game.happytime()); }
+// ---------- ads (SDK ad module) ----------
+// One ad at a time: from the request until the ad ends the game is frozen and takes no input; audio is off while the ad
+// plays. done(ok) runs exactly once: ok only after adFinished; false on adError (no fill, adblock, ads switched off), on a
+// throw, or when a request never starts (12 s watchdog). Rewarded callers grant only on ok; otherwise the offer stays.
+// Placements: rewarded "retry this container" on the loss popup (the game is already paused there, never in the
+// tutorial); midgame when the player goes to the next contract or retries from the result card (never after a rewarded
+// ad on that card, never at game start, never during a shift, never after the daily manifest).
+const AD_GAP = 180000;           // ms: no midgame in the first 3 minutes of play, then at least 3 minutes between ads
+Object.assign(Platform, { adBusy: false, adMuted: false, playT0: 0, lastAdT: 0, adblock: false });
+// Ads stay off while the game is in CrazyGames Basic Launch: no ad buttons, no midgames. Set to true for Full Launch.
+const ADS_ENABLED = false;
+Platform.canAd = () => ADS_ENABLED && !!Platform.sdk;
+Platform.ad = (type, done) => {
+  if (Platform.adBusy) return false;
+  let settled = false, started = false, watchdog = 0;
+  const finish = ok => {
+    if (settled) return;
+    settled = true; clearTimeout(watchdog);
+    Platform.adBusy = false; Platform.adMuted = false;
+    adBlock(false); SFX.resume(); applyMute(); clearInput();
+    lastFrameT = performance.now();
+    if (done) { try { done(ok); } catch (e) { console.error(e); } }
+    syncGameplay();
+  };
+  if (!Platform.canAd()) { settled = true; if (done) done(false); return true; }
+  Platform.adBusy = true; adBlock(true); clearInput(); setGameplay(false);
+  if (type === 'midgame') Platform.lastAdT = Date.now();
+  watchdog = setTimeout(() => { if (!started) finish(false); }, 12000);
+  try {
+    const r = Platform.sdk.ad.requestAd(type, {
+      adStarted: () => { if (settled) return; started = true; Platform.adMuted = true; Platform.lastAdT = Date.now(); applyMute(); SFX.suspend(); },
+      adFinished: () => finish(true),
+      adError: (err) => { if (err && err.code === 'adblock') Platform.adblock = true; finish(false); },
+    });
+    if (r && typeof r.then === 'function') r.then(null, () => finish(false));
+  } catch (e) { finish(false); }
+  return true;
+};
+function midgameOk() {
+  if (!Platform.canAd() || Platform.adBusy || Platform.adblock) return false;
+  const now = Date.now();
+  return !!Platform.playT0 && now - Platform.playT0 >= AD_GAP && (!Platform.lastAdT || now - Platform.lastAdT >= AD_GAP);
+}
+function adBlock(on) { $('adBlock').classList.toggle('hidden', !on); }
+const Store = {
+  get(k) {
+    if (Platform.sdk) { try { return Platform.sdk.data.getItem(k); } catch (e) { /* fall back */ } }
+    try { return localStorage.getItem(k); } catch (e) { return null; }
+  },
+  set(k, v) {
+    if (Platform.sdk) { try { Platform.sdk.data.setItem(k, v); return; } catch (e) { /* fall back */ } }
+    try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ }
+  },
+};
+function checkAdblock() { sdkCall(sdk => { const r = sdk.ad.hasAdblock(); if (r && typeof r.then === 'function') r.then(v => { if (v) Platform.adblock = true; }, () => {}); else if (r) Platform.adblock = true; }); }
+
+// =====================================================================
+// 4. SAVE (stars and bests per contract, credits, upgrades, daily, settings)
+// =====================================================================
+const SAVE_KEY = 'harbor-crane.save.v1';
+const save = {
+  tutorial: false, muted: false, shake: true,
+  credits: 0, stars: {}, best: {},                 // stars[contractId] = 0..3, best[contractId] = { score, time }
+  up: { damp: 0, speed: 0, twin: 0 },
+  daily: { last: '', streak: 0, bestStreak: 0, hist: {} },  // hist[date] = { score, time, stars }
+  stats: { shifts: 0, boxes: 0, lost: 0, cracked: 0 },
+};
+function loadSave() {
+  if (NOSAVE) return;
+  try {
+    const raw = Store.get(SAVE_KEY); if (!raw) return;
+    const s = JSON.parse(raw);
+    for (const k of Object.keys(save)) if (s[k] !== undefined) save[k] = s[k];
+    if (!save.stars || typeof save.stars !== 'object') save.stars = {};
+    if (!save.best || typeof save.best !== 'object') save.best = {};
+    if (!save.up) save.up = { damp: 0, speed: 0, twin: 0 };
+    if (!save.daily || typeof save.daily !== 'object') save.daily = { last: '', streak: 0, bestStreak: 0, hist: {} };
+    if (!save.daily.hist) save.daily.hist = {};
+    if (!save.stats) save.stats = { shifts: 0, boxes: 0, lost: 0, cracked: 0 };
+  } catch (e) { /* corrupt save: start fresh */ }
+}
+function writeSave() { if (NOSAVE) return; try { Store.set(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } }
+
+// =====================================================================
+// 5. AUDIO (WebAudio synth: motors, clanks, splash, crack, gusts, bells)
+// =====================================================================
+const SFX = (() => {
+  let ac = null, master = null, bus = null, noiseBuf = null, muted = false, motor = null, motorG = null, windG = null, windF = null;
+  function init() {
+    if (ac) { if (ac.state === 'suspended' && !document.hidden && !Platform.adMuted) ac.resume().catch(() => {}); return; }
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; return; }
+    master = ac.createGain(); master.gain.value = muted ? 0 : 0.9; master.connect(ac.destination);
+    bus = ac.createGain(); bus.gain.value = 0.8; bus.connect(master);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    motor = ac.createOscillator(); motor.type = 'sawtooth'; motor.frequency.value = 55; const mf = ac.createBiquadFilter(); mf.type = 'lowpass'; mf.frequency.value = 220; motorG = ac.createGain(); motorG.gain.value = 0; motor.connect(mf); mf.connect(motorG); motorG.connect(bus); motor.start();
+    const ws = ac.createBufferSource(); ws.buffer = noiseBuf; ws.loop = true; windF = ac.createBiquadFilter(); windF.type = 'bandpass'; windF.frequency.value = 500; windF.Q.value = 0.6; windG = ac.createGain(); windG.gain.value = 0; ws.connect(windF); windF.connect(windG); windG.connect(bus); ws.start();
+  }
+  const now = () => ac.currentTime;
+  function tone(fq, dur, type = 'sine', vol = 0.3, slide = 0, delay = 0) {
+    if (!ac || muted) return;
+    const t = now() + delay, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(fq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, fq * slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(bus); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function noise(dur, freq, vol = 0.3, type = 'lowpass', q = 1, delay = 0, slideTo = 0) {
+    if (!ac || muted) return;
+    const t = now() + delay, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noiseBuf; f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(bus); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  return {
+    init, get ctx() { return ac; },
+    setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.9; },
+    suspend() { if (ac && ac.state === 'running') ac.suspend().catch(() => {}); },
+    resume() { if (ac && ac.state === 'suspended' && !document.hidden && !Platform.adMuted) ac.resume().catch(() => {}); },
+    motor(level, pitch) { if (!ac || !motorG) return; motorG.gain.setTargetAtTime(muted ? 0 : clamp(level, 0, 0.09), now(), 0.05); motor.frequency.setTargetAtTime(45 + 40 * clamp(pitch, 0, 1), now(), 0.1); },
+    wind(level) { if (!ac || !windG) return; windG.gain.setTargetAtTime(muted ? 0 : clamp(level, 0, 0.14), now(), 0.3); windF.frequency.setTargetAtTime(350 + 700 * clamp(level * 6, 0, 1), now(), 0.3); },
+    click() { tone(720, 0.05, 'square', 0.08); },
+    deny() { tone(220, 0.12, 'square', 0.12, 0.7); },
+    clank() { tone(1800, 0.05, 'square', 0.12, 0.5); noise(0.12, 2600, 0.2, 'bandpass', 2); },
+    release() { tone(500, 0.06, 'square', 0.08, 0.6); },
+    thud(v) { const k = clamp(v / 6, 0.15, 1); noise(0.14 + 0.12 * k, 180, 0.25 * k + 0.1, 'lowpass', 1); tone(70, 0.16, 'sine', 0.25 * k, 0.5); },
+    snap() { tone(880, 0.05, 'square', 0.08); tone(1320, 0.08, 'square', 0.08, 1, 0.05); },
+    bell() { tone(1568, 0.5, 'sine', 0.15); tone(2093, 0.4, 'sine', 0.08, 1, 0.02); },
+    perfect() { [1047, 1319, 1568].forEach((f, i) => tone(f, 0.18, 'triangle', 0.12, 1, i * 0.07)); },
+    splash() { noise(0.6, 900, 0.35, 'lowpass', 0.8, 0, 200); noise(0.25, 2500, 0.15, 'bandpass', 1, 0.05); },
+    crack() { noise(0.08, 4000, 0.3, 'highpass', 1); tone(2400, 0.08, 'square', 0.1, 0.4); noise(0.3, 1500, 0.15, 'bandpass', 2, 0.06, 500); },
+    alarm() { tone(880, 0.12, 'square', 0.1); tone(660, 0.12, 'square', 0.1, 1, 0.14); },
+    horn() { tone(110, 0.9, 'sawtooth', 0.14); tone(165, 0.9, 'sawtooth', 0.08); },
+    tick() { tone(1500, 0.03, 'square', 0.05); },
+    fanfare() { [523, 659, 784, 1046, 1318].forEach((f, k) => tone(f, 0.3, 'square', 0.08, 1, k * 0.09)); },
+    fail() { [330, 262, 196].forEach((f, k) => tone(f, 0.4, 'sawtooth', 0.1, 1, k * 0.2)); },
+    coin() { tone(988, 0.07, 'square', 0.1); tone(1319, 0.14, 'square', 0.1, 1, 0.06); },
+  };
+})();
+function applyMute() { SFX.setMuted(save.muted || Platform.forceMute || Platform.adMuted); refreshMuteIcons(); }
+
+// =====================================================================
+// 6. PORTS + CONTRACTS (geometry in metres, y up; the world is wide, not tall)
+// =====================================================================
+const BOX_W = 6, BOX_H = 2.6, SLOT_W = 6.3, QUAY_EDGE = 27, WATER_Y = -1, SHIP_X = 46, DECK_Y = 5, BOOM_Y = 30, TROLLEY_MIN = 2, TROLLEY_MAX = 64;
+const YARD_COLS = [3.5, 10, 16.5, 23], YARD_MAX = 4;
+const COLORS = [
+  { id: 'yellow', fill: '#f0b429', dark: '#b8821a', name: 'yellow' }, { id: 'blue', fill: '#3b7dd8', dark: '#255aa6', name: 'blue' }, { id: 'green', fill: '#3aa266', dark: '#277346', name: 'green' },
+  { id: 'red', fill: '#d9483b', dark: '#a3312a', name: 'red' }, { id: 'orange', fill: '#ea7f2a', dark: '#b55d18', name: 'orange' }, { id: 'teal', fill: '#2aa9a9', dark: '#1b7a7a', name: 'teal' },
+];
+const PORTS = [
+  { id: 'marrow', name: 'Port Marrow', rows: 3, tiers: 2, wind: 0, waves: 0, fragile: 0, heavy: 0, hazmat: 0, night: false, desc: 'A sleepy river port. Learn the crane, mind the swing.' },
+  { id: 'saltwick', name: 'Saltwick', rows: 4, tiers: 2, wind: 4, waves: 0.3, fragile: 0, heavy: 1, hazmat: 0, night: false, desc: 'Open quay, steady gusts off the sea and the first heavy boxes.' },
+  { id: 'gullhaven', name: 'Gullhaven', rows: 4, tiers: 3, wind: 3, waves: 1, fragile: 2, heavy: 1, hazmat: 0, night: false, desc: 'Swell rolls the ship at the pier. Glassware in the manifest.' },
+  { id: 'ironreach', name: 'Ironreach', rows: 5, tiers: 3, wind: 2, waves: 0.4, fragile: 1, heavy: 3, hazmat: 1, night: false, desc: 'Big ship, heavy steel and a hazmat box nobody wants in the water.' },
+  { id: 'fogmouth', name: 'Fogmouth', rows: 4, tiers: 3, wind: 5, waves: 1, fragile: 2, heavy: 2, hazmat: 1, night: true, desc: 'Night shift under floodlights, gusts in the fog.' },
+  { id: 'tempest', name: 'Cape Tempest', rows: 5, tiers: 3, wind: 8, waves: 1.6, fragile: 2, heavy: 3, hazmat: 2, night: false, desc: 'Storm loading. Everything at once.' },
+];
+const PORT_BY_ID = Object.fromEntries(PORTS.map(p => [p.id, p]));
+const FILL = [0.62, 0.82, 1], HAZ_SCALE = [0.5, 0.8, 1];
+function makeContract(portId, idx, seedStr, daily) {
+  const P = PORT_BY_ID[portId], r = mulberry32(hashStr(seedStr)), rows = P.rows, tiers = P.tiers;
+  const count = Math.max(4, Math.round(rows * tiers * FILL[idx]));
+  // column heights: spread the boxes over the rows, bottom-up
+  // row heights, balanced about the centre line (mirror rows get the same height; a spare box goes to the middle)
+  const heights = new Array(rows).fill(0); let left = count;
+  while (left > 0) { const cand = []; for (let i = 0; i < rows; i++) if (heights[i] < tiers) cand.push(i); const i = cand[Math.floor(r() * cand.length)], j = rows - 1 - i; if (i !== j && left >= 2 && heights[j] < tiers) { heights[i]++; heights[j]++; left -= 2; } else { const mid = (rows - 1) / 2; const c = rows % 2 ? mid : (heights[i] < tiers ? i : j); if (heights[c] < tiers) { heights[c]++; left--; } else { heights[i]++; left--; } } }
+  const palette = COLORS.slice(0, Math.min(COLORS.length, 3 + idx + (rows > 3 ? 1 : 0)));
+  const manifest = []; const boxes = [];
+  for (let row = 0; row < rows; row++) { manifest.push([]); for (let t = 0; t < tiers; t++) { if (t < heights[row]) { const spec = { color: Math.floor(r() * palette.length), type: 'std', row, t }; manifest[row].push(spec); boxes.push(spec); } else manifest[row].push(null); } }
+  const hs = HAZ_SCALE[idx], give = (n, type) => { let k = Math.round(n * hs); const pool = boxes.filter(b => b.type === 'std'); while (k > 0 && pool.length) { const i = Math.floor(r() * pool.length); pool.splice(i, 1)[0].type = type; k--; } };
+  // heavy boxes in mirrored pairs (or on the centre row) so the finished load does not list
+  { let k = Math.round(P.heavy * hs); const mid = (rows - 1) / 2; let tries = 40; while (k > 0 && tries-- > 0) { const b = boxes[Math.floor(r() * boxes.length)]; if (b.type !== 'std') continue; if (b.row === mid) { b.type = 'heavy'; k--; continue; } if (k < 2) continue; const m = manifest[rows - 1 - b.row][b.t]; if (m && m.type === 'std') { b.type = 'heavy'; m.type = 'heavy'; k -= 2; } } }
+  give(P.fragile, 'fragile'); give(P.hazmat, 'hazmat');
+  for (const b of boxes) { delete b.row; delete b.t; }
+  // yard: shuffle into columns, at most YARD_MAX high
+  const order = boxes.slice(); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const cols = YARD_COLS.map(() => []); order.forEach((b, i) => { let c = i % YARD_COLS.length; while (cols[c].length >= YARD_MAX) c = (c + 1) % YARD_COLS.length; cols[c].push(b); });
+  const yard = []; cols.forEach((list, c) => list.forEach((b, lvl) => yard.push({ spec: b, col: c, level: lvl })));
+  const par = Math.round(count * (16 + 2 * idx) + P.wind * 5 + P.waves * 12 + (P.night ? 12 : 0));
+  return { id: daily ? 'daily' : portId + ':' + idx, port: P, idx, rows, tiers, manifest, yard, count, wind: P.wind * (0.6 + 0.2 * idx), waves: P.waves * (0.6 + 0.2 * idx), night: P.night, par, limit: Math.round(par * 3 + 30), daily: !!daily, seed: seedStr };
+}
+function dailyContract(dateStr) { const n = dayDiff('2026-10-20', dateStr); return makeContract(PORTS[((n % 6) + 6) % 6].id, 2, 'hc-daily-' + dateStr, true); }
+
+// =====================================================================
+// 7. PHYSICS (Verlet points, constraints, boxes, rope + spreader, ship roll) + AUTOPILOT
+// =====================================================================
+const DT = 1 / 120, GRAV = 9.8, ROPE_N = 10, SPREADER_W = 5.4, STATIC_TILT = 14 * Math.PI / 180, CAPSIZE = 30 * Math.PI / 180;
+function mkPt(x, y, m, owner) { return { x, y, px: x, py: y, im: m > 0 ? 1 / m : 0, im0: m > 0 ? 1 / m : 0, owner: owner || null, contact: 0 }; }
+function mkCon(a, b, len, k = 1, rope = false) { return { a, b, len: len == null ? Math.hypot(a.x - b.x, a.y - b.y) : len, k, rope }; }
+function boxCenter(b) { const p = b.pts; return [(p[0].x + p[1].x + p[2].x + p[3].x) / 4, (p[0].y + p[1].y + p[2].y + p[3].y) / 4]; }
+function boxAngle(b) { const p = b.pts; return Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x); }
+function boxVel(b) { const p = b.pts; let vx = 0, vy = 0; for (const q of p) { vx += q.x - q.px; vy += q.y - q.py; } return [vx / 4 / DT, vy / 4 / DT]; }
+function boxTop(b) { const p = b.pts; return [(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2]; }
+function makeBox(W, x, y, spec, id) {
+  const m = spec.type === 'heavy' ? 2 : 1, hw = BOX_W / 2, b = { id, color: spec.color, type: spec.type, mass: m, state: 'yard', slot: null, air: 0, wrongAt: -1, lastLand: 0, rest: 0, cracked: false, landedFlag: false };
+  b.pts = [mkPt(x - hw, y + BOX_H, m / 4, b), mkPt(x + hw, y + BOX_H, m / 4, b), mkPt(x + hw, y, m / 4, b), mkPt(x - hw, y, m / 4, b)];
+  const p = b.pts; b.cons = [mkCon(p[0], p[1]), mkCon(p[1], p[2]), mkCon(p[2], p[3]), mkCon(p[3], p[0]), mkCon(p[0], p[2]), mkCon(p[1], p[3])];
+  W.boxes.push(b); return b;
+}
+function removeBox(W, b) { W.boxes = W.boxes.filter(x => x !== b); if (W.held === b) W.held = null; }
+function createWorld(C, up) {
+  const W = { C, up: up || { damp: 0, speed: 0, twin: 0 }, t: 0, boxes: [], events: [], input: { left: false, right: false, up: false, down: false, grab: false }, held: null, heldStack: [], grabCons: [], stats: { placed: 0, perfect: 0, damage: 0, lost: 0, cracked: 0 }, done: false, fail: null, nextId: 1, placed: [], slideT: 0, lastSlide: 0, alarm: false, rng: mulberry32(hashStr(C.seed + ':live')) };
+  W.trolley = { x: 10, v: 0 }; W.L = 8;
+  // rope: top point kinematic at the trolley, chain down to the hinge, spreader bar hung from the hinge
+  W.rope = []; for (let i = 0; i <= ROPE_N; i++) W.rope.push(mkPt(W.trolley.x, BOOM_Y - W.L * i / ROPE_N, i === 0 ? 0 : (i === ROPE_N ? 0.5 : 0.1), 'rope'));
+  W.ropeCons = []; for (let i = 0; i < ROPE_N; i++) W.ropeCons.push(mkCon(W.rope[i], W.rope[i + 1], W.L / ROPE_N, 1, false));
+  const h = W.rope[ROPE_N]; W.spreader = { s1: mkPt(h.x - SPREADER_W / 2, h.y - 1.2, 0.3, 'spreader'), s2: mkPt(h.x + SPREADER_W / 2, h.y - 1.2, 0.3, 'spreader') };
+  const s = W.spreader, diag = Math.hypot(SPREADER_W / 2, 1.2); W.spreaderCons = [mkCon(h, s.s1, diag), mkCon(h, s.s2, diag), mkCon(s.s1, s.s2, SPREADER_W)];
+  // ship
+  const rows = C.rows, B = rows * SLOT_W + 3, K = 870 * Math.pow(rows / 3, 1.5), I = K * 0.31;
+  W.ship = { x: SHIP_X, B, rows, tiers: C.tiers, th: 0, om: 0, heave: 0, hv: 0, mass: 30 + rows * 8, K, I, C: 2 * 0.35 * Math.sqrt(K * I), load: 0, torque: 0, prevTh: 0, prevHeave: 0, wavePh: W.rng() * TAU };
+  W.ship.poly = [[-B / 2, DECK_Y], [B / 2, DECK_Y], [B / 2, -1.5], [B / 2 - 3, -7], [-B / 2 + 3, -7], [-B / 2, -1.5]];
+  for (let r = 0; r < rows; r++) { W.placed.push([]); for (let t = 0; t < C.tiers; t++) W.placed[r].push(null); }
+  // yard
+  for (const y of C.yard) makeBox(W, YARD_COLS[y.col], y.level * (BOX_H + 0.02), y.spec, W.nextId++);
+  W.wind = { w: 0, ph: [W.rng() * TAU, W.rng() * TAU, W.rng() * TAU] };
+  return W;
+}
+const slotX = (W, r) => (r - (W.ship.rows - 1) / 2) * SLOT_W;
+const slotY = t => DECK_Y + BOX_H / 2 + t * (BOX_H + 0.02);
+function shipToWorld(W, sx, sy) { const S = W.ship, c = Math.cos(S.th), s = Math.sin(S.th); return [S.x + sx * c - sy * s, WATER_Y + S.heave + sx * s + sy * c]; }
+function worldToShip(W, x, y) { const S = W.ship, c = Math.cos(S.th), s = Math.sin(S.th), dx = x - S.x, dy = y - WATER_Y - S.heave; return [dx * c + dy * s, -dx * s + dy * c]; }
+function freeOnTop(W, b) { const [tx, ty] = boxTop(b); for (const o of W.boxes) { if (o === b || o.state === 'held') continue; const [ox, oy] = boxCenter(o); if (Math.abs(ox - tx) < BOX_W * 0.8 && oy - BOX_H / 2 > ty - 0.6 && oy - BOX_H / 2 < ty + 1.2) return false; } return true; }
+function boxBelow(W, b) { const p = b.pts, bx = (p[2].x + p[3].x) / 2, by = (p[2].y + p[3].y) / 2; for (const o of W.boxes) { if (o === b || o.state === 'held' || o.state === 'placed') continue; const [tx, ty] = boxTop(o); if (Math.abs(tx - bx) < 1.5 && Math.abs(ty - by) < 0.6) return o; } return null; }
+function friction(p, nx, ny, stick, sdx, sdy) {
+  // tangential velocity relative to the surface (per step); stick = static friction allowed
+  const tx = -ny, ty = nx, vx = p.x - p.px - sdx, vy = p.y - p.py - sdy, vt = vx * tx + vy * ty;
+  const f = (stick && Math.abs(vt) < 0.006) ? 1 : 0.035;
+  p.px += tx * vt * f; p.py += ty * vt * f;
+  const vn = (p.x - p.px - sdx) * nx + (p.y - p.py - sdy) * ny; if (vn > 0) { p.px += nx * vn; p.py += ny * vn; }
+}
+function collideStatic(W, p) {
+  if (p.y < 0 && p.x < QUAY_EDGE) { const dy = -p.y, dx = QUAY_EDGE - p.x; if (dy <= dx + 0.3) { p.y = 0; friction(p, 0, 1, true, 0, 0); p.contact = 1; } else { p.x = QUAY_EDGE; friction(p, 1, 0, false, 0, 0); } }
+  if (p.x < -6) p.x = -6; if (p.x > 70) p.x = 70; if (p.y < -14) p.y = -14;
+}
+function collideHull(W, p) {
+  const S = W.ship, [sx, sy] = worldToShip(W, p.x, p.y);
+  if (sy > DECK_Y || sy < -7 || Math.abs(sx) > S.B / 2) return;
+  const hw = sy >= -1.5 ? S.B / 2 : S.B / 2 - 3 * (-1.5 - sy) / 5.5;
+  if (Math.abs(sx) > hw) return;
+  const dTop = DECK_Y - sy, dSide = hw - Math.abs(sx);
+  const c = Math.cos(S.th), s = Math.sin(S.th);
+  // surface displacement this step at the contact (the ship moved)
+  const dth = S.th - S.prevTh, dh = S.heave - S.prevHeave, rx = p.x - S.x, ry = p.y - WATER_Y - S.heave, sdx = -ry * dth, sdy = rx * dth + dh;
+  if (dTop <= dSide + 0.4) { const [wx, wy] = shipToWorld(W, sx, DECK_Y); p.x = wx; p.y = wy; const nx = -s, ny = c; friction(p, nx, ny, Math.abs(S.th) < STATIC_TILT, sdx, sdy); p.contact = 2; }
+  else { const sgn = sx > 0 ? 1 : -1, [wx, wy] = shipToWorld(W, sgn * hw, sy); p.x = wx; p.y = wy; friction(p, sgn * c, sgn * s, false, sdx, sdy); }
+}
+function collidePointBox(p, b, wP) {
+  // p vs oriented box b; wP = share of the correction taken by p (the rest moves b's points)
+  const q = b.pts, cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+  let ux = q[1].x - q[0].x, uy = q[1].y - q[0].y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul; const vx = -uy, vy = ux;
+  const dx = p.x - cx, dy = p.y - cy, lx = dx * ux + dy * uy, ly = dx * vx + dy * vy, hw = BOX_W / 2, hh = BOX_H / 2;
+  if (Math.abs(lx) > hw || Math.abs(ly) > hh) return false;
+  const ox = hw - Math.abs(lx), oy = hh - Math.abs(ly);
+  let nx, ny, pen;
+  if (oy <= ox + 0.3) { const sgn = ly > 0 ? 1 : -1; nx = vx * sgn; ny = vy * sgn; pen = oy; } else { const sgn = lx > 0 ? 1 : -1; nx = ux * sgn; ny = uy * sgn; pen = ox; }
+  const wB = 1 - wP;
+  p.x += nx * pen * wP; p.y += ny * pen * wP;
+  if (wB > 0 && b.pts[0].im > 0 && b.air > 0) for (const r of q) { r.x -= nx * pen * wB; r.y -= ny * pen * wB; }
+  const tilt = Math.abs(Math.atan2(uy, ux));
+  friction(p, nx, ny, tilt < STATIC_TILT, 0, 0);
+  if (ny > 0.5) p.contact = 3;
+  return true;
+}
+function projPts(pts, ax, ay) { let mn = Infinity, mx = -Infinity; for (const p of pts) { const d = p.x * ax + p.y * ay; if (d < mn) mn = d; if (d > mx) mx = d; } return [mn, mx]; }
+function boxAxes(b) { const q = b.pts; let ux = q[1].x - q[0].x, uy = q[1].y - q[0].y; const l = Math.hypot(ux, uy) || 1; ux /= l; uy /= l; return [[ux, uy], [-uy, ux]]; }
+// SAT between two boxes; the deepest corner of one is pushed out of the facing edge of the other (edge endpoints share the
+// correction by lever arm), so boxes can tip and stacks stay rigid. A resting box (contact last step, or locked) does not move.
+function resolvePair(A, B) {
+  const axes = [...boxAxes(A).map(a => [a, A]), ...boxAxes(B).map(a => [a, B])];
+  let best = null;
+  for (const [[ax, ay], owner] of axes) {
+    const [a0, a1] = projPts(A.pts, ax, ay), [b0, b1] = projPts(B.pts, ax, ay), ov = Math.min(a1, b1) - Math.max(a0, b0);
+    if (ov <= 0) return false;
+    if (!best || ov < best.ov) best = { ov, ax, ay, owner, flip: (a0 + a1) < (b0 + b1) };
+  }
+  let { ax, ay, ov, owner } = best; if (best.flip) { ax = -ax; ay = -ay; }   // n moves A away from B
+  const E = owner, P = owner === A ? B : A, sgnP = P === A ? 1 : -1;        // P's corner penetrates E's face
+  const nx = ax * sgnP, ny = ay * sgnP;                                      // direction P moves
+  let c = null, cd = Infinity; for (const p of P.pts) { const d = p.x * nx + p.y * ny; if (d < cd) { cd = d; c = p; } }
+  const es = E.pts.slice().sort((p, q) => (q.x * nx + q.y * ny) - (p.x * nx + p.y * ny)), e1 = es[0], e2 = es[1];
+  const restP = P.air === 0 || P.pts[0].im === 0, restE = E.air === 0 || E.pts[0].im === 0;
+  let wP, wE;
+  if (restP && restE) { wP = P.pts[0].im === 0 ? 0 : (E.pts[0].im === 0 ? 1 : 0.5); wE = 1 - wP - (P.pts[0].im === 0 && E.pts[0].im === 0 ? 1 : 0); if (wE < 0) wE = 0; }
+  else if (restE) { wP = 1; wE = 0; } else if (restP) { wP = 0; wE = 1; } else { wP = E.mass / (P.mass + E.mass); wE = 1 - wP; }
+  if (wP > 0) { c.x += nx * ov * wP; c.y += ny * ov * wP; }
+  if (wE > 0) {
+    const ex = e2.x - e1.x, ey = e2.y - e1.y, L2 = ex * ex + ey * ey || 1, lam = clamp(((c.x - e1.x) * ex + (c.y - e1.y) * ey) / L2, 0, 1), den = lam * lam + (1 - lam) * (1 - lam);
+    const k1 = (1 - lam) / den, k2 = lam / den;
+    e1.x -= nx * ov * wE * k1; e1.y -= ny * ov * wE * k1; e2.x -= nx * ov * wE * k2; e2.y -= ny * ov * wE * k2;
+  }
+  const tilt = Math.abs(Math.atan2(Math.abs(nx), Math.abs(ny)));
+  if (wP > 0) friction(c, nx, ny, tilt < STATIC_TILT, 0, 0);
+  if (wE > 0) { friction(e1, -nx, -ny, tilt < STATIC_TILT, 0, 0); friction(e2, -nx, -ny, tilt < STATIC_TILT, 0, 0); }
+  if (ny > 0.5) c.contact = 3; if (-ny > 0.5) { e1.contact = 3; e2.contact = 3; }
+  return true;
+}
+function collideBoxes(W) {
+  const bs = W.boxes, n = bs.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const A = bs[i], B = bs[j]; if (A.state === 'lost' || B.state === 'lost') continue; if (A.pts[0].im === 0 && B.pts[0].im === 0) continue;
+    const [ax, ay] = boxCenter(A), [bx, by] = boxCenter(B); if (Math.abs(ax - bx) > BOX_W + 0.5 || Math.abs(ay - by) > BOX_W + 0.5) continue;
+    resolvePair(A, B);
+  }
+  const s = W.spreader; for (const b of bs) { if (b === W.held || W.heldStack.includes(b) || b.state === 'lost') continue; collidePointBox(s.s1, b, b.pts[0].im > 0 && b.air > 0 ? 0.6 : 1); collidePointBox(s.s2, b, b.pts[0].im > 0 && b.air > 0 ? 0.6 : 1); }
+}
+function stepWorld(W) {
+  const inp = W.input, up = W.up, S = W.ship, C = W.C;
+  W.t += DT; W.events.length = 0;
+  // trolley + hoist
+  const acc = 5 * (1 + 0.25 * up.speed), vmax = 5 * (1 + 0.3 * up.speed), rate = 3 * (1 + 0.3 * up.speed);
+  if (inp.left && !inp.right) W.trolley.v -= acc * DT; else if (inp.right && !inp.left) W.trolley.v += acc * DT; else { const d = clamp(W.trolley.v, -7 * DT, 7 * DT); W.trolley.v -= d; }
+  W.trolley.v = clamp(W.trolley.v, -vmax, vmax); W.trolley.x += W.trolley.v * DT;
+  if (W.trolley.x < TROLLEY_MIN) { W.trolley.x = TROLLEY_MIN; W.trolley.v = 0; } if (W.trolley.x > TROLLEY_MAX) { W.trolley.x = TROLLEY_MAX; W.trolley.v = 0; }
+  if (inp.up && !inp.down) W.L -= rate * DT; else if (inp.down && !inp.up) W.L += rate * DT; W.L = clamp(W.L, 1.5, 29.5);
+  { const h = W.rope[ROPE_N], drop = Math.hypot(h.x - W.trolley.x, h.y - BOOM_Y); if (W.L > drop + 0.8) W.L = drop + 0.8; }
+  for (const c of W.ropeCons) c.len = W.L / ROPE_N;
+  // wind
+  const ph = W.wind.ph, raw = 0.5 + 0.5 * (0.6 * Math.sin(0.21 * W.t + ph[0]) + 0.4 * Math.sin(0.53 * W.t + ph[1]) + 0.3 * Math.sin(1.1 * W.t + ph[2]));
+  W.wind.w = C.wind * clamp(raw, 0, 1.3);
+  const windA = 0.05 * W.wind.w * W.wind.w;
+  // integrate
+  const damp = 0.0008;
+  const integ = (p, ax, ay) => { if (p.im === 0) return; const vx = (p.x - p.px) * (1 - damp), vy = (p.y - p.py) * (1 - damp); p.px = p.x; p.py = p.y; p.x += vx + ax * DT * DT; p.y += vy + ay * DT * DT; p.contact = 0; };
+  W.rope[0].x = W.trolley.x; W.rope[0].y = BOOM_Y; W.rope[0].px = W.rope[0].x; W.rope[0].py = W.rope[0].y;
+  for (let i = 1; i <= ROPE_N; i++) integ(W.rope[i], windA * 0.5, -GRAV);
+  integ(W.spreader.s1, windA * 0.3, -GRAV); integ(W.spreader.s2, windA * 0.3, -GRAV);
+  for (const b of W.boxes) {
+    if (b.state === 'placed') continue;
+    const inAir = b.state === 'held' || b.air > 6;
+    for (const p of b.pts) integ(p, inAir ? windA : 0, -GRAV);
+    const [vx, vy] = boxVel(b); b.vBefore = Math.hypot(vx, vy); b.vyBefore = vy;
+  }
+  // sway damping on the hinge and spreader (anti-sway upgrade)
+  const sd = 0.002 + 0.0025 * up.damp;
+  for (const p of [W.rope[ROPE_N], W.spreader.s1, W.spreader.s2]) { const vx = p.x - p.px; p.px += vx * sd; }
+  if (W.held) for (const b of [W.held, ...W.heldStack]) for (const p of b.pts) { const vx = p.x - p.px; p.px += vx * sd * 0.6; }
+  // constraints + collisions
+  const allCons = [W.ropeCons, W.spreaderCons, W.grabCons]; for (const b of W.boxes) if (b.state !== 'placed') allCons.push(b.cons);
+  for (let it = 0; it < 6; it++) {
+    for (const list of allCons) for (const c of list) {
+      const a = c.a, b = c.b, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6, diff = (d - c.len) / d, w = a.im + b.im; if (w === 0 || (c.rope && diff < 0)) continue;
+      const kx = dx * diff * c.k, ky = dy * diff * c.k;
+      a.x += kx * a.im / w; a.y += ky * a.im / w; b.x -= kx * b.im / w; b.y -= ky * b.im / w;
+    }
+    { const h = W.rope[ROPE_N]; for (const q of [W.spreader.s1, W.spreader.s2]) { const lim = h.y - 0.5; if (q.y > lim) { const d = q.y - lim; q.y -= d * 0.6; h.y += d * 0.4; } }
+      if (W.held) { const q = W.spreader, bary = (q.s1.y + q.s2.y) / 2, b = W.held; for (const p of [b.pts[0], b.pts[1]]) { const lim = bary + 0.25; if (p.y > lim) { const d = p.y - lim; p.y -= d * 0.6; q.s1.y += d * 0.2; q.s2.y += d * 0.2; } } for (const p of [b.pts[2], b.pts[3]]) { const lim = bary - 0.5; if (p.y > lim) { const d = p.y - lim; p.y -= d * 0.7; } } } }
+    for (const b of W.boxes) { if (b.state === 'placed') continue; for (const p of b.pts) { collideStatic(W, p); collideHull(W, p); } }
+    collideStatic(W, W.spreader.s1); collideStatic(W, W.spreader.s2); collideHull(W, W.spreader.s1); collideHull(W, W.spreader.s2);
+    collideBoxes(W);
+  }
+  // placed boxes ride the ship (kinematic)
+  for (const b of W.boxes) if (b.state === 'placed') { const cx = slotX(W, b.slot[0]), cy = slotY(b.slot[1]), hw = BOX_W / 2, hh = BOX_H / 2, cs = [[cx - hw, cy + hh], [cx + hw, cy + hh], [cx + hw, cy - hh], [cx - hw, cy - hh]]; b.pts.forEach((p, i) => { const [wx, wy] = shipToWorld(W, cs[i][0], cs[i][1]); p.x = wx; p.y = wy; p.px = wx; p.py = wy; }); }
+  // contacts, landings, water, resting, placement
+  for (const b of W.boxes) {
+    if (b.state === 'placed' || b.state === 'lost') continue;
+    let contact = 0; for (const p of b.pts) contact = Math.max(contact, p.contact);
+    const [cx, cy] = boxCenter(b);
+    if (contact) { if (b.air > 10 && b.state !== 'held') { const v = b.vBefore; b.lastLand = W.t; W.events.push({ type: 'land', box: b, v, onShip: contact >= 2 }); if (b.type === 'fragile' && !b.cracked && v > 2.2) { b.cracked = true; W.stats.cracked++; W.stats.damage++; W.events.push({ type: 'crack', box: b }); } else if (v > 7 && !b.cracked) { W.stats.damage++; b.cracked = b.type === 'fragile'; W.events.push({ type: 'slam', box: b, v }); } } b.air = 0; } else b.air++;
+    if (b.state === 'held') continue;
+    if (cy < WATER_Y - 0.6 && cx > QUAY_EDGE + 1) {
+      if (!b.wet) { b.wet = true; W.events.push({ type: 'splash', box: b, x: cx }); }
+      for (const p of b.pts) { p.px = lerp(p.px, p.x, 0.12); }   // water drag
+      if (cy < WATER_Y - 3.5) { b.state = 'lost'; W.stats.lost++; W.stats.damage++; W.events.push({ type: 'lost', box: b }); if (b.type === 'hazmat') W.fail = 'hazmat'; else if (W.stats.lost >= 3) W.fail = 'lost'; }
+      continue;
+    }
+    const [vx, vy] = boxVel(b); const resting = Math.hypot(vx, vy) < 0.08 && contact;
+    b.rest = resting ? b.rest + 1 : 0;
+    if (b.state === 'free' && resting && b.rest > 12) {
+      if (cx < QUAY_EDGE) { b.state = 'yard'; continue; }
+      const [sx, sy] = worldToShip(W, cx, cy), r = Math.round(sx / SLOT_W + (S.rows - 1) / 2), t = Math.round((sy - DECK_Y - BOX_H / 2) / (BOX_H + 0.02));
+      if (r >= 0 && r < S.rows && t >= 0 && t < S.tiers && Math.abs(sx - slotX(W, r)) < 1.7 && Math.abs(sy - slotY(t)) < 0.9 && Math.abs(Math.atan2(Math.sin(boxAngle(b) - S.th), Math.cos(boxAngle(b) - S.th))) < 0.15) {
+        const need = C.manifest[r][t];
+        if (t > 0 && !W.placed[r][t - 1]) { if (b.wrongAt !== b.lastLand) { b.wrongAt = b.lastLand; W.events.push({ type: 'noSupport', box: b }); } }
+        else if (need && !W.placed[r][t] && need.color === b.color && need.type === b.type) {
+          const off = Math.abs(sx - slotX(W, r)), perfect = off < 0.5 && b.vBefore < 2.5;
+          b.state = 'placed'; b.slot = [r, t]; W.placed[r][t] = b; for (const p of b.pts) p.im = 0; W.stats.placed++; if (perfect) W.stats.perfect++;
+          W.events.push({ type: 'placed', box: b, perfect, r, t });
+          if (W.stats.placed >= C.count && !W.done) { W.done = true; W.events.push({ type: 'done' }); }
+        } else if (b.wrongAt !== b.lastLand) { b.wrongAt = b.lastLand; W.events.push({ type: 'wrongSlot', box: b }); }
+      }
+    }
+  }
+  // ship: load torque from everything resting on or locked to the ship
+  let torque = 0, load = 0;
+  for (const b of W.boxes) {
+    if (b.state === 'lost' || b.state === 'held') continue;
+    const [cx, cy] = boxCenter(b);
+    const onShip = b.state === 'placed' || (b.air === 0 && cy > WATER_Y && Math.abs(cx - S.x) < S.B / 2 + 1);
+    if (!onShip) continue; torque -= b.mass * GRAV * (cx - S.x); load += b.mass;
+  }
+  S.prevTh = S.th; S.prevHeave = S.heave;
+  const waveT = C.waves * S.K * 0.035 * Math.sin(TAU * W.t / 7.3 + S.wavePh), waveH = C.waves * 0.35 * Math.sin(TAU * W.t / 5.1 + S.wavePh);
+  S.torque = torque; S.load = load;
+  S.om += (torque - S.K * S.th - S.C * S.om + waveT) / S.I * DT; S.th += S.om * DT;
+  if (Math.abs(S.th) > CAPSIZE && !W.fail) W.fail = 'capsize';
+  S.th = clamp(S.th, -0.7, 0.7);
+  const targetH = -load * 0.1 + waveH; S.hv += ((targetH - S.heave) * 4 - S.hv * 1.5) * DT; S.heave += S.hv * DT;
+  // cargo breaks loose past 14\u00B0 of list: the top placed box of each low-side outer row, one per second
+  const list = Math.abs(S.th);
+  if (list > STATIC_TILT) { W.slideT += DT; if (W.slideT > 1 && W.t - W.lastSlide > 1) { const lowRight = S.th < 0; let cand = null, best = -1; for (let r = 0; r < S.rows; r++) { const sx = slotX(W, r); if ((lowRight ? sx : -sx) < SLOT_W * 0.4) continue; for (let t = S.tiers - 1; t >= 0; t--) { const b = W.placed[r][t]; if (b) { const score = Math.abs(sx) + t * 0.1; if (score > best) { best = score; cand = b; } break; } } } if (cand) { unplace(W, cand); W.lastSlide = W.t; W.events.push({ type: 'slide', box: cand }); } } }
+  else W.slideT = 0;
+  if (!W.alarm && list > STATIC_TILT) { W.alarm = true; W.events.push({ type: 'alarm' }); } else if (W.alarm && list < STATIC_TILT * 0.8) W.alarm = false;
+  if (!W.fail && !W.done && W.t > C.limit) W.fail = 'time';
+  if (inp.grab) { inp.grab = false; tryGrab(W); }
+  return W;
+}
+function unplace(W, b) { if (b.state !== 'placed') return; W.placed[b.slot[0]][b.slot[1]] = null; b.slot = null; b.state = 'free'; W.stats.placed--; for (const p of b.pts) { p.im = p.im0; p.px = p.x; p.py = p.y; } W.done = false; }
+function tryGrab(W) {
+  if (W.held) { releaseHeld(W); return true; }
+  const s = W.spreader, cx = (s.s1.x + s.s2.x) / 2, cy = (s.s1.y + s.s2.y) / 2;
+  let best = null, bd = 1e9;
+  for (const b of W.boxes) { if (b.state !== 'yard' && b.state !== 'free') continue; const [tx, ty] = boxTop(b); const dx = Math.abs(tx - cx), dy = cy - ty; if (dx < 2.3 && dy > -0.4 && dy < 1.1 && freeOnTop(W, b)) { const d = dx + Math.abs(dy); if (d < bd) { bd = d; best = b; } } }
+  if (!best) { W.events.push({ type: 'grabFail' }); return false; }
+  W.held = best; best.state = 'held'; best.wet = false; best.air = 0;
+  W.grabCons = [mkCon(s.s1, best.pts[0], 0.35), mkCon(s.s2, best.pts[1], 0.35), mkCon(s.s1, best.pts[1], Math.hypot(s.s1.x - best.pts[1].x, s.s1.y - best.pts[1].y)), mkCon(s.s2, best.pts[0], Math.hypot(s.s2.x - best.pts[0].x, s.s2.y - best.pts[0].y))];
+  W.heldStack = [];
+  if (W.up.twin && W.twinOn) { const lower = boxBelow(W, best); if (lower && (lower.state === 'yard' || lower.state === 'free')) { lower.state = 'held'; W.heldStack = [lower]; W.grabCons.push(mkCon(best.pts[3], lower.pts[0], 0.1), mkCon(best.pts[2], lower.pts[1], 0.1), mkCon(best.pts[3], lower.pts[1]), mkCon(best.pts[2], lower.pts[0])); } }
+  W.events.push({ type: 'grab', box: best, twin: W.heldStack.length > 0 });
+  return true;
+}
+function releaseHeld(W) {
+  const b = W.held; if (!b) return; W.grabCons = [];
+  b.state = 'free'; b.air = 0; for (const o of W.heldStack) { o.state = 'free'; o.air = 0; } W.heldStack = []; W.held = null;
+  W.events.push({ type: 'release', box: b });
+}
+function spawnReplacement(W, spec) {
+  let col = 0, bestN = 99; YARD_COLS.forEach((x, i) => { const n = W.boxes.filter(b => b.state !== 'lost' && b.state !== 'held' && Math.abs(boxCenter(b)[0] - x) < 3 && boxCenter(b)[0] < QUAY_EDGE).length; if (n < bestN) { bestN = n; col = i; } });
+  const b = makeBox(W, YARD_COLS[col], bestN * (BOX_H + 0.02) + 0.3, spec, W.nextId++); b.state = 'free'; b.air = 0; W.events.push({ type: 'replacement', box: b }); return b;
+}
+// ---------- autopilot: a methodical operator used by the harness (and for par-time calibration) ----------
+function autoPilot(W) {
+  const ai = W.ai || (W.ai = { phase: 'pick', box: null, slot: null, park: null, timer: 0 }), inp = W.input, S = W.ship, s = W.spreader;
+  for (const k of ['left', 'right', 'up', 'down']) inp[k] = false;
+  const sx = (s.s1.x + s.s2.x) / 2, sy = (s.s1.y + s.s2.y) / 2, svx = ((s.s1.x - s.s1.px) + (s.s2.x - s.s2.px)) / 2 / DT;
+  // drive so that the LOAD (spreader) ends over tx: far away chase the trolley, close in a P-controller on the load with velocity damping
+  // trolley to (target minus the steady wind offset of the load), plus a load-following term that damps the swing
+  const sway = sx - W.trolley.x; ai.swayAvg = ai.swayAvg == null ? 0 : lerp(ai.swayAvg, sway, 0.0006);   // steady wind offset only (15 s filter)
+  const driveTo = (tx, tol = 0.25) => { const dxt = tx - ai.swayAvg - W.trolley.x, dxs = tx - sx, far = Math.abs(dxt) > 1.5; const want = clamp(dxt * 0.5, -2.2, 2.2); /* position only: the swing decays by itself (half-life ~4 s) */ if (want > W.trolley.v + 0.15) inp.right = true; else if (want < W.trolley.v - 0.15) inp.left = true; return Math.abs(dxs) < tol + 0.2 && Math.abs(svx) < 0.4; };
+  const TRAVEL_Y = BOOM_Y - 8;
+  // hoist by rope length (the spreader rides an arc while swinging; chasing its height would pump the pendulum)
+  const hoistTo = (ty, tol = 0.15) => { const Lt = clamp(BOOM_Y - 1.2 - ty, 1.5, 29.5); if (W.L < Lt - tol) inp.down = true; else if (W.L > Lt + tol) inp.up = true; return Math.abs(W.L - Lt) <= tol; };
+  const clearance = (x0, x1) => { let top = 1; for (const b of W.boxes) { if (b.state === 'lost' || b === W.held || W.heldStack.includes(b)) continue; const [cx, cy] = boxCenter(b); if (cx > Math.min(x0, x1) - 5 && cx < Math.max(x0, x1) + 5) top = Math.max(top, cy + BOX_H / 2); } const [, dy] = shipToWorld(W, 0, DECK_Y); return Math.max(top, dy) + 4; };
+  const heldH = () => (W.heldStack.length + 1) * BOX_H + 1.4;
+  if (ai.phase === 'pick') {
+    if (W.done || W.fail) return inp;
+    if (W.held) { // already holding something (the player handed over): find its slot and carry on
+      const hb = W.held; let slot = null; for (let r = 0; r < S.rows && !slot; r++) for (let t = 0; t < S.tiers; t++) { const need = W.C.manifest[r][t]; if (need && !W.placed[r][t] && need.color === hb.color && need.type === hb.type && (t === 0 || W.placed[r][t - 1])) { slot = [r, t]; break; } }
+      ai.box = hb; ai.slot = slot; ai.park = slot ? null : [YARD_COLS[0], 0]; ai.phase = 'lift'; ai.timer = 0; return inp;
+    }
+    // next slot: lowest tier available with support, prefer the side that counters the current list
+    let best = null, bs = -1e9, M = 0;
+    for (let r = 0; r < S.rows; r++) for (let t = 0; t < S.tiers; t++) { const pb = W.placed[r][t]; if (pb) M += pb.mass * slotX(W, r); }
+    for (let r = 0; r < S.rows; r++) for (let t = 0; t < S.tiers; t++) {
+      const need = W.C.manifest[r][t]; if (!need || W.placed[r][t]) continue; if (t > 0 && !W.placed[r][t - 1]) continue;
+      const box = W.boxes.find(b => (b.state === 'yard' || b.state === 'free') && b.color === need.color && b.type === need.type && freeOnTop(W, b) && b.air === 0 && !b.wet && W.t - b.lastLand > 1.5);
+      const side = slotX(W, r), m = need.type === 'heavy' ? 2 : 1;
+      const score = (box ? 100 : 0) - t * 4 - Math.abs(M + m * side) * 1.2;
+      if (score > bs) { bs = score; best = { r, t, box, need }; }
+    }
+    if (!best) return inp;
+    if (!best.box) {
+      // the needed box is buried: move whatever sits on top of a matching box onto the emptiest column
+      const target = W.boxes.find(b => (b.state === 'yard' || b.state === 'free') && b.color === best.need.color && b.type === best.need.type && boxCenter(b)[0] < QUAY_EDGE);
+      if (!target) return inp;
+      const [tx, ty] = boxTop(target); let blocker = null; for (const o of W.boxes) { if (o === target || o.state === 'lost' || o.state === 'held') continue; const [ox, oy] = boxCenter(o); if (Math.abs(ox - tx) < 3 && oy > ty && freeOnTop(W, o)) { if (!blocker || oy > boxCenter(blocker)[1]) blocker = o; } }
+      if (!blocker) return inp;
+      let col = 0, bestN = 99; YARD_COLS.forEach((x, i) => { if (Math.abs(x - tx) < 3) return; const n = W.boxes.filter(b => b.state !== 'lost' && b.state !== 'held' && Math.abs(boxCenter(b)[0] - x) < 3 && boxCenter(b)[0] < QUAY_EDGE).length; if (n < bestN) { bestN = n; col = i; } });
+      ai.box = blocker; ai.slot = null; ai.park = [YARD_COLS[col], bestN * (BOX_H + 0.02)]; ai.phase = 'toBox'; return inp;
+    }
+    ai.box = best.box; ai.slot = [best.r, best.t]; ai.park = null; ai.phase = 'toBox'; ai.timer = 0;
+  }
+  const b = ai.box;
+  if (!b || b.state === 'lost' || b.state === 'placed') { ai.phase = 'pick'; return inp; }
+  if (ai.phase === 'toBox') { const [tx] = boxTop(b); hoistTo(TRAVEL_Y, 0.4); driveTo(tx, 0.4); if (Math.abs(tx - ai.swayAvg - W.trolley.x) < 2) ai.phase = 'approach'; }
+  else if (ai.phase === 'approach') { const [tx, ty] = boxTop(b); hoistTo(ty + 2.2, 0.3); if (driveTo(tx, 0.4) && sy < ty + 3.5) ai.phase = 'lower'; }
+  else if (ai.phase === 'lower') { const [tx, ty] = boxTop(b); const ok = driveTo(tx, 0.4); if (ok || sy < ty + 3) inp.down = sy > ty + 0.2; if (sy <= ty + 0.7 && Math.abs(sx - tx) < 1.6) { inp.down = false; inp.grab = true; ai.phase = 'lift'; ai.timer = 0; } }
+  else if (ai.phase === 'lift') { ai.timer += DT; if (W.held !== b) { if (ai.timer > 0.5) { ai.phase = 'lower'; ai.timer = 0; } return inp; } const dest = ai.slot ? shipToWorld(W, slotX(W, ai.slot[0]), DECK_Y)[0] : ai.park[0]; if (hoistTo(TRAVEL_Y, 0.4)) ai.phase = 'carry'; }
+  else if (ai.phase === 'carry') { const dest = ai.slot ? shipToWorld(W, slotX(W, ai.slot[0]), DECK_Y)[0] : ai.park[0]; hoistTo(TRAVEL_Y, 0.4); driveTo(dest, 0.3); if (Math.abs(dest - ai.swayAvg - W.trolley.x) < 2.5) { ai.phase = 'drop'; ai.timer = 0; } }
+  else if (ai.phase === 'drop') {
+    const dest = ai.slot ? shipToWorld(W, slotX(W, ai.slot[0]), DECK_Y)[0] : ai.park[0]; if (Math.abs(dest - W.trolley.x) > 0.5) driveTo(dest, 0.3);
+    const floor = ai.slot ? shipToWorld(W, slotX(W, ai.slot[0]), slotY(ai.slot[1]) - BOX_H / 2)[1] : ai.park[1];
+    const bottom = (b.pts[2].y + b.pts[3].y) / 2 - W.heldStack.length * (BOX_H + 0.02);
+    const settled = Math.abs(sx - dest) < 0.6 && Math.abs(svx) < 0.5;
+    const clear = clearance(W.trolley.x, dest) + heldH();
+    if (sy > clear + 0.3 && !settled) inp.down = true;
+    else if (bottom > floor + 1.0) { if (settled || sy > clear - 0.5) inp.down = true; }
+    else if (bottom > floor + 0.2) { if (settled) inp.down = true; }
+    else if (settled || ai.timer > 12) { inp.grab = true; ai.phase = 'release'; ai.timer = 0; }
+    else inp.up = bottom < floor + 0.3;
+    ai.timer += DT; if (ai.timer > 30) { inp.grab = true; ai.phase = 'release'; }
+  }
+  else if (ai.phase === 'release') { ai.timer += DT; hoistTo(sy + 3, 0.5); if (ai.timer > 0.8 && (b.state === 'placed' || b.state === 'yard' || b.rest > 20 || ai.timer > 5)) ai.phase = 'pick'; }
+  return inp;
+}
+
+// =====================================================================
+// 8. GAME STATE (contract flow, events \u2192 feedback, scoring, saves)
+// =====================================================================
+let VW = 0, VH = 0, UI = 1, DPR = 1, lastFrameT = 0, FONT = 'Trebuchet MS', dirty = true;
+const cv = $('cv'), ctx = cv.getContext('2d');
+const G = { W: null, C: null, mode: null, phase: 'idle', acc: 0, tut: -1, tutBox: null, tutSlot: null, particles: [], shake: 0, lostQueue: [], result: null, popup: null, score: 0, listWarnT: 0, gp: { left: false, right: false, up: false, down: false, a: false }, bot: false, flashT: 0, startedAt: 0 };
+const keys = { left: false, right: false, up: false, down: false }, pads = { left: false, right: false, up: false, down: false };
+let twinOn = false;
+function setTwin(on) { twinOn = !!on; if (G.W) G.W.twinOn = twinOn; $('btnTwin').classList.toggle('on', twinOn); if (G.W) toast(tr('twinLift') + (twinOn ? ': on' : ': off'), 1.2); }
+let grabEdge = false;
+const CAM = { scale: 10, ox: 0, oy: 0 };
+function liveScore(W) { return Math.max(0, W.stats.placed * 100 + W.stats.perfect * 50 - W.stats.damage * 100); }
+function startContract(C, mode) {
+  G.C = C; G.W = createWorld(C, save.up); G.mode = mode; G.phase = 'play'; G.particles = []; G.lostQueue = []; G.result = null; G.popup = null; G.acc = 0; G.score = 0; G.listWarnT = 0; G.bot = false; G.startedAt = performance.now();
+  G.tut = mode === 'tutorial' ? 0 : -1; paused = false;
+  if (mode === 'tutorial') C.limit = 1e9;   // no clock in the tutorial
+  if (G.tut === 0) { const W = G.W, row = Math.floor(C.rows / 2), need = C.manifest[row][0] || C.manifest.flatMap((r, i) => r.map((s, t) => s && [i, t])).filter(Boolean).map(([i]) => C.manifest[i][0])[0]; G.tutSlot = [C.manifest[row][0] ? row : C.manifest.findIndex(r => r[0]), 0]; const want = C.manifest[G.tutSlot[0]][0]; G.tutBox = W.boxes.find(b => b.color === want.color && b.type === want.type && freeOnTop(W, b)) || W.boxes.find(b => freeOnTop(W, b)); if (G.tutBox) { const bx = boxCenter(G.tutBox)[0]; W.trolley.x = bx < 13 ? 21 : 3; W.rope.forEach(p => { p.x += W.trolley.x - 10; p.px = p.x; }); W.spreader.s1.x += W.trolley.x - 10; W.spreader.s1.px = W.spreader.s1.x; W.spreader.s2.x += W.trolley.x - 10; W.spreader.s2.px = W.spreader.s2.x; } }
+  for (const k in keys) keys[k] = false; for (const k in pads) pads[k] = false; grabEdge = false;
+  G.W.twinOn = twinOn; $('btnTwin').classList.toggle('hidden', !save.up.twin); $('btnTwin').classList.toggle('on', twinOn);
+  SFX.init(); refreshHud(); showScreen(null); hideEvent(); dirty = true;
+  if (G.tut === 0) showTutStep();
+}
+function startTutorial() { startContract(makeContract('marrow', 0, 'tutorial'), 'tutorial'); }
+function startDailyShift() { const d = localDate(), C = dailyContract(d); G.dailyDate = d; startContract(C, 'daily'); }
+function tutAllows(kind) {
+  if (G.tut < 0) return true;
+  if (G.tut === 0) return kind === 'left' || kind === 'right';
+  if (G.tut === 1) return kind !== 'grab';
+  if (G.tut === 2) return kind === 'grab' || kind === 'left' || kind === 'right';
+  return true;
+}
+function stepGame(dt) {
+  const W = G.W; if (!W || G.phase !== 'play') return;
+  G.acc += dt; let n = 0;
+  while (G.acc >= DT && n < 8) {
+    G.acc -= DT; n++;
+    const inp = W.input;
+    if (G.bot && DEBUG) autoPilot(W); else {
+      inp.left = (keys.left || pads.left || G.gp.left) && tutAllows('left'); inp.right = (keys.right || pads.right || G.gp.right) && tutAllows('right');
+      inp.up = (keys.up || pads.up || G.gp.up) && tutAllows('up'); inp.down = (keys.down || pads.down || G.gp.down) && tutAllows('down');
+      if (grabEdge) { grabEdge = false; if (tutAllows('grab')) inp.grab = true; else SFX.deny(); }
+    }
+    stepWorld(W); handleEvents(W);
+    while (G.lostQueue.length && G.lostQueue[0].at <= W.t) spawnReplacement(W, G.lostQueue.shift().spec);
+    stepParticles(DT); tutCheck();
+    if (W.fail && G.phase === 'play') { finishContract(false); break; }
+  }
+  if (G.acc > DT * 8) G.acc = 0;
+  G.score = liveScore(W);
+  const s = W.spreader, svx = Math.abs(W.trolley.v), hoist = (W.input.up || W.input.down) ? 1 : 0;
+  SFX.motor(svx / 6 * 0.08 + hoist * 0.03, svx / 6); SFX.wind(W.wind.w / 10);
+  if (Math.abs(W.ship.th) > STATIC_TILT) { G.listWarnT += dt; if (G.listWarnT > 1.2) { SFX.alarm(); G.listWarnT = 0; } } else G.listWarnT = 0.9;
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 3);
+  if (G.flashT > 0) G.flashT -= dt;
+  refreshHud();
+}
+function handleEvents(W) {
+  for (const e of W.events) {
+    const b = e.box, c = b ? boxCenter(b) : null;
+    switch (e.type) {
+      case 'grab': SFX.clank(); burst(c[0], c[1] + BOX_H / 2, 6, '#fff', 0.3); if (e.twin) toast(tr('twinLift')); break;
+      case 'release': SFX.release(); break;
+      case 'land': if (e.v > 1.2) { SFX.thud(e.v); burst(c[0], c[1] - BOX_H / 2, Math.min(14, 3 + e.v * 2), e.onShip ? '#d8d2c2' : '#b9b09a', 0.5); if (e.v > 4.5 && save.shake) G.shake = Math.min(1, e.v / 10); } break;
+      case 'placed': if (e.perfect) { SFX.perfect(); toast(tr('perfect')); burst(c[0], c[1] + BOX_H / 2, 16, '#f0b429', 0.8); } else { SFX.snap(); } G.flashT = 0.3; break;
+      case 'wrongSlot': SFX.deny(); toast(tr('wrongSlot'), 2.5); break;
+      case 'noSupport': SFX.deny(); toast(tr('noSupport'), 2.5); break;
+      case 'crack': SFX.crack(); burst(c[0], c[1], 18, '#9ad7ff', 0.9); if (save.shake) G.shake = 0.6; showEvent('crack', b); break;
+      case 'slam': SFX.thud(e.v); if (save.shake) G.shake = 0.8; break;
+      case 'splash': SFX.splash(); burst(e.x, WATER_Y, 22, '#bfe3f7', 1.2, true); if (save.shake) G.shake = 0.4; break;
+      case 'lost': save.stats.lost++; if (b.type === 'hazmat') break; if (Platform.canAd() && G.mode !== 'tutorial') showEvent('lost', b); else { toast(tr('evLost')); G.lostQueue.push({ at: W.t + 3, spec: { color: b.color, type: b.type } }); } break;
+      case 'slide': SFX.alarm(); toast(tr('evSlide'), 2.5); G.flashT = 0.6; break;
+      case 'alarm': SFX.alarm(); G.flashT = 0.8; break;
+      case 'replacement': toast('Replacement delivered'); SFX.thud(2); break;
+      case 'grabFail': SFX.deny(); break;
+      case 'done': finishContract(true); break;
+      default: break;
+    }
+  }
+}
+function finishContract(ok) {
+  if (G.phase !== 'play') return;
+  const W = G.W, C = G.C; G.phase = 'result'; SFX.motor(0, 0); SFX.wind(0); hideEvent();
+  const time = W.t, placed = W.stats.placed, perfect = W.stats.perfect, damage = W.stats.damage;
+  const timeBonus = ok ? Math.round(500 * clamp((C.par * 1.6 - time) / C.par, 0, 1)) : 0;
+  const score = Math.max(0, ok ? placed * 100 + perfect * 50 + timeBonus - damage * 100 : placed * 50 - damage * 50);
+  const stars = ok ? 1 + (time <= C.par ? 1 : 0) + (damage === 0 ? 1 : 0) : 0, credits = Math.round(score / 10);
+  const best = save.best[C.id], newBest = ok && (!best || time < best.time);
+  save.credits += credits; save.stats.shifts++; save.stats.boxes += placed; save.stats.cracked += W.stats.cracked;
+  if (ok) { save.stars[C.id] = Math.max(save.stars[C.id] || 0, stars); if (!best || time < best.time || score > best.score) save.best[C.id] = { score: Math.max(score, best ? best.score : 0), time: Math.min(time, best ? best.time : 1e9) }; }
+  if (G.mode === 'daily') { const d = G.dailyDate, h = save.daily.hist[d]; if (!h || score > h.score) save.daily.hist[d] = { score, time: Math.round(time), stars }; }
+  if (G.mode === 'tutorial') save.tutorial = true;
+  writeSave();
+  G.result = { ok, time, placed, perfect, damage, timeBonus, score, stars, credits, newBest, fail: W.fail };
+  if (ok) { SFX.horn(); setTimeout(() => stars === 3 ? SFX.fanfare() : SFX.bell(), 600); if (stars >= 2) happytime(); } else SFX.fail();
+  setTimeout(showResult, ok ? 900 : 600);
+}
+// ---------- particles ----------
+function burst(x, y, n, col, r, up) { for (let i = 0; i < n; i++) { const a = rand(0, TAU), sp = rand(1, 5); G.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.abs(Math.sin(a) * sp) * (up ? 1.6 : 0.8) + 1, life: rand(0.4, 0.9), t: 0, col, r: rand(0.15, 0.4) * (r + 0.4) }); } }
+function stepParticles(dt) { for (const p of G.particles) { p.t += dt; p.vy -= 12 * dt; p.x += p.vx * dt; p.y += p.vy * dt; } G.particles = G.particles.filter(p => p.t < p.life); }
+// ---------- event popup (loss with the rewarded retry) ----------
+function showEvent(kind, b) {
+  const W = G.W; G.popup = { kind, box: b }; paused = true;
+  $('evTitle').textContent = kind === 'lost' ? tr('evLost') : tr('evCrack');
+  $('evText').textContent = kind === 'lost' ? tr('evLostTxt', { box: COLORS[b.color].name + ' container' }) : tr('evCrackTxt');
+  const btns = $('evBtns'); btns.innerHTML = '';
+  if (kind === 'lost' && Platform.canAd() && G.mode !== 'tutorial') {
+    const r = document.createElement('button'); r.className = 'btn green small'; r.id = 'evRetry'; r.disabled = Platform.adblock; r.innerHTML = AD_ICON + tr('retryBox') + (Platform.adblock ? ' \u00B7 ' + tr('adblock') : ''); r.title = tr('retryNote');
+    r.onclick = () => { if (r.disabled) return; r.disabled = true; SFX.click(); Platform.ad('rewarded', ok => { if (!ok) { r.disabled = Platform.adblock; SFX.deny(); toast(tr('noAd')); return; } W.stats.damage = Math.max(0, W.stats.damage - 1); W.stats.lost = Math.max(0, W.stats.lost - 1); save.stats.lost = Math.max(0, save.stats.lost - 1); if (W.fail === 'lost' || W.fail === 'hazmat') W.fail = null; spawnReplacement(W, { color: b.color, type: b.type }); SFX.coin(); hideEvent(); }); };
+    btns.appendChild(r);
+  }
+  const c = document.createElement('button'); c.className = 'btn small ghost'; c.textContent = tr('carryOn'); c.onclick = () => { SFX.click(); if (kind === 'lost' && b.type !== 'hazmat') G.lostQueue.push({ at: W.t + 2, spec: { color: b.color, type: b.type } }); hideEvent(); }; btns.appendChild(c);
+  $('event').classList.remove('hidden'); syncGameplay();
+}
+function hideEvent() { if (!G.popup) return; G.popup = null; paused = false; lastFrameT = performance.now(); $('event').classList.add('hidden'); syncGameplay(); }
+function tutCheck() {
+  if (G.tut < 0 || !G.W) return; const W = G.W, b = G.tutBox; if (!b) { finishTutorial(); return; }
+  const s = W.spreader, sx = (s.s1.x + s.s2.x) / 2, sy = (s.s1.y + s.s2.y) / 2;
+  if (G.tut === 0) { const [tx] = boxTop(b); if (Math.abs(W.trolley.x - tx) < 1.5) { G.tut = 1; showTutStep(); } }
+  else if (G.tut === 1) { const [tx, ty] = boxTop(b); if (Math.abs(sx - tx) < 2.0 && sy - ty < 1.0 && sy - ty > -0.35) { G.tut = 2; showTutStep(); } }
+  else if (G.tut === 2) { if (W.held === b) { G.tut = 3; showTutStep(); } }
+  else if (G.tut === 3) { if (W.held !== b && b.state !== 'held') { G.tut = 4; showTutStep(); } else { const dest = shipToWorld(W, slotX(W, G.tutSlot[0]), DECK_Y)[0]; if (Math.abs(boxCenter(b)[0] - dest) < 2 && boxCenter(b)[1] > shipToWorld(W, 0, DECK_Y)[1] + 1) { G.tut = 4; showTutStep(); } } }
+  else if (G.tut === 4) { if (b.state === 'placed') { G.tut = 5; showTutStep(); } else if (b.state !== 'held' && W.held) { /* grabbed something else, fine */ } }
+  else if (G.tut === 5) { if (W.stats.placed >= 2) finishTutorial(); }
+}
+
+// =====================================================================
+// 9. RENDER (procedural scene: sky, sea, quay, crane, ship, boxes, rope, particles)
+// =====================================================================
+const WX0 = -6, WX1 = 68, WY0 = -12, WY1 = 34;
+function layoutCamera(w, h) { const sc = Math.min(w / (WX1 - WX0), h / (WY1 - WY0)); CAM.scale = sc; CAM.ox = (w - (WX1 - WX0) * sc) / 2 - WX0 * sc; CAM.oy = (h + (WY1 - WY0) * sc) / 2 + WY0 * sc; }
+const wx = x => CAM.ox + x * CAM.scale, wy = y => CAM.oy - y * CAM.scale;
+function drawBox(b, alpha = 1) {
+  const p = b.pts, col = COLORS[b.color]; ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.moveTo(wx(p[0].x), wy(p[0].y)); for (let i = 1; i < 4; i++) ctx.lineTo(wx(p[i].x), wy(p[i].y)); ctx.closePath();
+  ctx.fillStyle = b.type === 'heavy' ? col.dark : col.fill; ctx.fill(); ctx.lineWidth = Math.max(1, 0.12 * CAM.scale); ctx.strokeStyle = 'rgba(20,25,35,0.75)'; ctx.stroke();
+  // corrugation + door end
+  const ux = (p[1].x - p[0].x) / BOX_W, uy = (p[1].y - p[0].y) / BOX_W, vx = (p[3].x - p[0].x) / BOX_H, vy = (p[3].y - p[0].y) / BOX_H;
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = Math.max(1, 0.05 * CAM.scale); ctx.beginPath();
+  for (let i = 1; i < 10; i++) { const t = i * 0.6; ctx.moveTo(wx(p[0].x + ux * t + vx * 0.25), wy(p[0].y + uy * t + vy * 0.25)); ctx.lineTo(wx(p[0].x + ux * t + vx * 2.35), wy(p[0].y + uy * t + vy * 2.35)); } ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.moveTo(wx(p[0].x + ux * 5.5 + vx * 0.2), wy(p[0].y + uy * 5.5 + vy * 0.2)); ctx.lineTo(wx(p[0].x + ux * 5.5 + vx * 2.4), wy(p[0].y + uy * 5.5 + vy * 2.4)); ctx.stroke();
+  if (b.cracked) { ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = Math.max(1, 0.1 * CAM.scale); ctx.beginPath(); ctx.moveTo(wx(p[0].x + ux * 2 + vx * 0.3), wy(p[0].y + uy * 2 + vy * 0.3)); ctx.lineTo(wx(p[0].x + ux * 3 + vx * 1.3), wy(p[0].y + uy * 3 + vy * 1.3)); ctx.lineTo(wx(p[0].x + ux * 2.4 + vx * 2.3), wy(p[0].y + uy * 2.4 + vy * 2.3)); ctx.stroke(); }
+  if (b.type !== 'std') {
+    const cx = (p[0].x + p[2].x) / 2, cy = (p[0].y + p[2].y) / 2, ang = Math.atan2(uy, ux);
+    ctx.save(); ctx.translate(wx(cx), wy(cy)); ctx.rotate(-ang); ctx.font = '900 ' + Math.round(1.5 * CAM.scale) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (b.type === 'hazmat') { ctx.fillStyle = '#ffd400'; ctx.fillRect(-1.0 * CAM.scale, -0.9 * CAM.scale, 2 * CAM.scale, 1.8 * CAM.scale); ctx.fillStyle = '#1c2533'; ctx.fillText('\u2622', 0, 0.1 * CAM.scale); }
+    else if (b.type === 'fragile') { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(-1.0 * CAM.scale, -0.9 * CAM.scale, 2 * CAM.scale, 1.8 * CAM.scale); ctx.fillStyle = '#1c2533'; ctx.fillText('\uD83C\uDF77', 0, 0.1 * CAM.scale); }
+    else if (b.type === 'heavy') { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-1.0 * CAM.scale, -0.9 * CAM.scale, 2 * CAM.scale, 1.8 * CAM.scale); ctx.fillStyle = '#fff'; ctx.fillText('H', 0, 0.1 * CAM.scale); }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+function render(w, h) {
+  const W = G.W, C = G.C, night = C && C.night, sc = CAM.scale;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (G.shake > 0 && save.shake) { const k = G.shake * 6; ctx.translate(rand(-k, k), rand(-k, k)); }
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, h); if (night) { sky.addColorStop(0, '#060b18'); sky.addColorStop(1, '#1b2a44'); } else { sky.addColorStop(0, '#7fb4e6'); sky.addColorStop(0.7, '#c9e3f5'); sky.addColorStop(1, '#e6eef5'); }
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+  if (night) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; const r = mulberry32(7); for (let i = 0; i < 70; i++) { ctx.fillRect(r() * w, r() * h * 0.5, 1.5, 1.5); } }
+  else { ctx.fillStyle = 'rgba(255,255,255,0.75)'; for (let i = 0; i < 4; i++) { const cxp = wx(((G.W ? G.W.t : 0) * 0.3 + i * 23) % 90 - 10), cyp = wy(28 + (i % 2) * 3); ctx.beginPath(); ctx.ellipse(cxp, cyp, 4 * sc, 1.2 * sc, 0, 0, TAU); ctx.ellipse(cxp + 3 * sc, cyp - 0.5 * sc, 3 * sc, 1.4 * sc, 0, 0, TAU); ctx.fill(); } }
+  // distant town on the quay side
+  ctx.fillStyle = night ? '#0d1626' : '#a9bccf'; for (let i = 0; i < 12; i++) { const bx = wx(-6 + i * 3), bh = (2 + ((i * 7) % 5)) * sc; ctx.fillRect(bx, wy(0) - bh - 1 * sc, 2.4 * sc, bh); }
+  // sea
+  const seaG = ctx.createLinearGradient(0, wy(WATER_Y), 0, h); seaG.addColorStop(0, night ? '#1a3550' : '#3f86b8'); seaG.addColorStop(1, night ? '#06101c' : '#163f63');
+  ctx.fillStyle = seaG; ctx.fillRect(0, wy(WATER_Y), w, h - wy(WATER_Y));
+  if (!W) return;
+  // quay
+  ctx.fillStyle = night ? '#3a3f4a' : '#8d8f94'; ctx.fillRect(0, wy(0), wx(QUAY_EDGE), h - wy(0));
+  ctx.fillStyle = night ? '#4a505c' : '#b5b7bb'; ctx.fillRect(0, wy(0), wx(QUAY_EDGE), 0.6 * sc);
+  ctx.fillStyle = '#2a2f38'; for (let x = 1; x < QUAY_EDGE; x += 6) ctx.fillRect(wx(x) - 0.3 * sc, wy(0.7), 0.6 * sc, 0.7 * sc);
+  // crane: legs, boom, cab
+  const legCol = night ? '#8c3a24' : '#c45a2c';
+  ctx.fillStyle = legCol; ctx.fillRect(wx(-2.5), wy(BOOM_Y + 1), 1.2 * sc, (BOOM_Y + 1) * sc); ctx.fillRect(wx(24.5), wy(BOOM_Y + 1), 1.2 * sc, (BOOM_Y + 1) * sc);
+  ctx.strokeStyle = legCol; ctx.lineWidth = 0.35 * sc; ctx.beginPath(); ctx.moveTo(wx(-1.9), wy(BOOM_Y)); ctx.lineTo(wx(25.1), wy(BOOM_Y)); ctx.lineTo(wx(25.1), wy(5)); ctx.moveTo(wx(-1.9), wy(5)); ctx.lineTo(wx(25.1), wy(BOOM_Y)); ctx.stroke();
+  ctx.fillStyle = legCol; ctx.fillRect(wx(-4), wy(BOOM_Y + 1.6), (TROLLEY_MAX + 6 + 4) * sc, 1.6 * sc);
+  ctx.fillStyle = night ? '#5a2a18' : '#8a3d1c'; ctx.fillRect(wx(-4), wy(BOOM_Y + 1.6), (TROLLEY_MAX + 6 + 4) * sc, 0.4 * sc);
+  ctx.strokeStyle = legCol; ctx.lineWidth = 0.25 * sc; ctx.beginPath(); for (let x = -4; x < TROLLEY_MAX + 6; x += 4) { ctx.moveTo(wx(x), wy(BOOM_Y + 1.6)); ctx.lineTo(wx(x + 2), wy(BOOM_Y + 4)); ctx.lineTo(wx(x + 4), wy(BOOM_Y + 1.6)); } ctx.moveTo(wx(-4), wy(BOOM_Y + 4)); ctx.lineTo(wx(TROLLEY_MAX + 6), wy(BOOM_Y + 4)); ctx.stroke();
+  // wind flag
+  { const fx = wx(25.1), fy = wy(BOOM_Y + 5.5), wnd = W.wind.w; ctx.fillStyle = '#fff'; ctx.fillRect(fx - 0.15 * sc, fy, 0.3 * sc, 1.6 * sc); ctx.fillStyle = wnd > 5 ? '#e0523c' : '#f0b429'; ctx.beginPath(); ctx.moveTo(fx + 0.15 * sc, fy); ctx.lineTo(fx + (0.5 + wnd * 0.35) * sc, fy + (0.4 - Math.min(0.3, wnd * 0.03)) * sc + Math.sin(W.t * 6) * 0.15 * sc); ctx.lineTo(fx + 0.15 * sc, fy + 0.9 * sc); ctx.closePath(); ctx.fill(); }
+  // lamps at night
+  if (night) { for (const lx of [-1.9, 25.1, 12, 40, 58]) { const g = ctx.createRadialGradient(wx(lx), wy(BOOM_Y - 2), 0, wx(lx), wy(BOOM_Y - 2), 22 * sc); g.addColorStop(0, 'rgba(255,230,160,0.35)'); g.addColorStop(1, 'rgba(255,230,160,0)'); ctx.fillStyle = g; ctx.fillRect(wx(lx) - 22 * sc, wy(BOOM_Y - 2) - 22 * sc, 44 * sc, 44 * sc); ctx.fillStyle = '#fff3c4'; ctx.fillRect(wx(lx) - 0.5 * sc, wy(BOOM_Y - 1.5), 1 * sc, 0.5 * sc); } }
+  // ship hull + deck + cell guides + slot markers
+  const S = W.ship, poly = S.poly.map(([x, y]) => shipToWorld(W, x, y));
+  ctx.beginPath(); poly.forEach(([x, y], i) => i ? ctx.lineTo(wx(x), wy(y)) : ctx.moveTo(wx(x), wy(y))); ctx.closePath();
+  ctx.fillStyle = night ? '#2a3140' : '#4a5566'; ctx.fill(); ctx.strokeStyle = '#1c2533'; ctx.lineWidth = 0.25 * sc; ctx.stroke();
+  { const [a, b2] = [shipToWorld(W, -S.B / 2, DECK_Y - 1.2), shipToWorld(W, S.B / 2, DECK_Y - 1.2)]; ctx.strokeStyle = '#d9483b'; ctx.lineWidth = 0.5 * sc; ctx.beginPath(); ctx.moveTo(wx(a[0]), wy(a[1])); ctx.lineTo(wx(b2[0]), wy(b2[1])); ctx.stroke(); }
+  for (let r = 0; r <= S.rows; r++) { const x = (r - S.rows / 2) * SLOT_W, [a, b2] = [shipToWorld(W, x, DECK_Y), shipToWorld(W, x, DECK_Y + S.tiers * (BOX_H + 0.02) + 0.6)]; ctx.strokeStyle = night ? '#7d8799' : '#9aa5b5'; ctx.lineWidth = 0.18 * sc; ctx.beginPath(); ctx.moveTo(wx(a[0]), wy(a[1])); ctx.lineTo(wx(b2[0]), wy(b2[1])); ctx.stroke(); }
+  for (let r = 0; r < S.rows; r++) for (let t = 0; t < S.tiers; t++) {
+    const need = C.manifest[r][t]; if (!need || W.placed[r][t]) continue;
+    const cx = slotX(W, r), cy = slotY(t), hw = BOX_W / 2, hh = BOX_H / 2, cs = [[cx - hw, cy + hh], [cx + hw, cy + hh], [cx + hw, cy - hh], [cx - hw, cy - hh]].map(([x, y]) => shipToWorld(W, x, y));
+    const glow = G.tut >= 0 && G.tutSlot && r === G.tutSlot[0] && t === G.tutSlot[1];
+    ctx.setLineDash([0.5 * sc, 0.35 * sc]); ctx.lineWidth = (glow ? 0.35 : 0.2) * sc; ctx.strokeStyle = COLORS[need.color].fill; ctx.globalAlpha = glow ? 0.7 + 0.3 * Math.sin(W.t * 6) : 0.85;
+    ctx.beginPath(); cs.forEach(([x, y], i) => i ? ctx.lineTo(wx(x), wy(y)) : ctx.moveTo(wx(x), wy(y))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = COLORS[need.color].fill; ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1;
+    if (need.type !== 'std') { const [mx, my] = shipToWorld(W, cx, cy); ctx.font = '900 ' + Math.round(1.3 * sc) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = COLORS[need.color].dark; ctx.fillText(need.type === 'hazmat' ? '\u2622' : need.type === 'fragile' ? '\uD83C\uDF77' : 'H', wx(mx), wy(my)); }
+  }
+  // boxes (placed first, then free/yard, held last)
+  for (const b of W.boxes) if (b.state === 'placed') drawBox(b);
+  for (const b of W.boxes) if (b.state !== 'placed' && b.state !== 'held' && b.state !== 'lost') drawBox(b, b.wet ? 0.6 : 1);
+  // rope + spreader
+  ctx.strokeStyle = night ? '#d8d8d8' : '#2a2f38'; ctx.lineWidth = Math.max(1, 0.14 * sc); ctx.beginPath(); W.rope.forEach((p, i) => i ? ctx.lineTo(wx(p.x), wy(p.y)) : ctx.moveTo(wx(p.x), wy(p.y))); ctx.stroke();
+  const hng = W.rope[ROPE_N], s1 = W.spreader.s1, s2 = W.spreader.s2;
+  ctx.beginPath(); ctx.moveTo(wx(hng.x), wy(hng.y)); ctx.lineTo(wx(s1.x), wy(s1.y)); ctx.moveTo(wx(hng.x), wy(hng.y)); ctx.lineTo(wx(s2.x), wy(s2.y)); ctx.stroke();
+  ctx.strokeStyle = W.held ? '#f0b429' : '#f3efe6'; ctx.lineWidth = 0.45 * sc; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(wx(s1.x), wy(s1.y)); ctx.lineTo(wx(s2.x), wy(s2.y)); ctx.stroke(); ctx.lineCap = 'butt';
+  for (const b of W.boxes) if (b.state === 'held') drawBox(b);
+  // trolley + cab
+  ctx.fillStyle = '#f3efe6'; ctx.fillRect(wx(W.trolley.x) - 1.6 * sc, wy(BOOM_Y + 1.6) - 0.2 * sc, 3.2 * sc, 1.4 * sc); ctx.fillStyle = '#1c2533'; ctx.fillRect(wx(W.trolley.x) - 1.2 * sc, wy(BOOM_Y) + 0.1 * sc, 2.4 * sc, 0.9 * sc);
+  ctx.fillStyle = night ? '#9fd3ff' : '#2a2f38'; ctx.fillRect(wx(W.trolley.x) - 0.8 * sc, wy(BOOM_Y) + 0.25 * sc, 1.6 * sc, 0.5 * sc);
+  // water overlay over everything below the waterline
+  ctx.fillStyle = night ? 'rgba(20,50,80,0.55)' : 'rgba(60,140,200,0.5)'; ctx.fillRect(wx(QUAY_EDGE), wy(WATER_Y), w - wx(QUAY_EDGE), h - wy(WATER_Y));
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 0.15 * sc; ctx.beginPath(); for (let x = QUAY_EDGE; x <= WX1 + 2; x += 0.5) { const y = WATER_Y + 0.15 * Math.sin(x * 0.9 + W.t * 1.3) * (1 + C.waves); x === QUAY_EDGE ? ctx.moveTo(wx(x), wy(y)) : ctx.lineTo(wx(x), wy(y)); } ctx.stroke();
+  // particles
+  for (const p of G.particles) { ctx.globalAlpha = 1 - p.t / p.life; ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(wx(p.x), wy(p.y), p.r * sc, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
+  // list flash
+  if (G.flashT > 0 && Math.abs(S.th) > STATIC_TILT) { ctx.fillStyle = 'rgba(224,82,60,' + (0.25 * Math.min(1, G.flashT)) + ')'; ctx.fillRect(0, 0, w, h); }
+  // night: darken the yard side a touch outside the lamps
+  if (night) { ctx.fillStyle = 'rgba(0,0,20,0.18)'; ctx.fillRect(0, 0, w, h); }
+}
+
+// =====================================================================
+// 10. UI (screens, HUD, menu, ports, upgrades, daily, results, pause)
+// =====================================================================
+let screen = null, paused = false, hintT = 0;
+const SCREENS = ['scrMenu', 'scrPorts', 'scrUpgrades', 'scrDaily', 'scrHelp', 'scrResult', 'scrPause'];
+function showScreen(id) {
+  for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
+  screen = id || null;
+  const inGame = G.phase === 'play' && !screen;
+  $('hud').classList.toggle('hidden', !inGame); $('pads').classList.toggle('hidden', !(inGame && (usedTouch || (isTouch() && !navigator.maxTouchPoints === 0)))); $('keys').classList.toggle('hidden', !inGame || usedTouch);
+  if (!inGame) hideHint(); else if (G.tut >= 0) showTutStep();
+  layout(); syncGameplay(); positionHand(); dirty = true;
+}
+function syncGameplay() { setGameplay(G.phase === 'play' && !screen && !paused && !document.hidden && !Platform.adBusy); }
+function showHint(html, sec) { const h = $('hint'); if (h.dataset.html !== html) { h.innerHTML = html; h.dataset.html = html; const sk = $('skipTut'); if (sk) sk.onclick = skipTutorial; } h.classList.remove('hidden'); hintT = sec || 0; }
+function hideHint() { const h = $('hint'); h.classList.add('hidden'); h.dataset.html = ''; hintT = 0; }
+const ICON_ON = '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5c1.5 1 1.5 6 0 7M18.5 6c3 2.5 3 9.5 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
+const ICON_OFF = '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const AD_ICON = '<svg class="adic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>';
+function refreshMuteIcons() { const off = save.muted || Platform.forceMute; $('btnMute').innerHTML = off ? ICON_OFF : ICON_ON; $('pSound').textContent = tr(save.muted ? 'soundOff' : 'soundOn'); $('pShake').textContent = tr(save.shake ? 'shakeOn' : 'shakeOff'); }
+function setMuted(m) { save.muted = m; writeSave(); applyMute(); }
+const starStr = n => '\u2605'.repeat(n) + '\u2606'.repeat(3 - n);
+function refreshHud() {
+  const W = G.W, C = G.C; if (!W) return;
+  $('hudPort').textContent = C.port.name; $('hudSub').textContent = (G.mode === 'daily' ? tr('daily') + ' \u00B7 ' + fmtDate(G.dailyDate) : G.mode === 'tutorial' ? 'Tutorial' : tr('contractName', { n: C.idx + 1 })) + ' \u00B7 par ' + fmtTime(C.par);
+  const left = C.limit - W.t, noClock = C.limit > 1e8; $('stClock').textContent = fmtTime(noClock ? W.t : left); $('stClockL').textContent = tr(noClock ? 'elapsed' : 'left'); $('stClock').parentElement.classList.toggle('warn', !noClock && left < 30);
+  $('stBoxes').textContent = W.stats.placed + '/' + C.count;
+  const deg = Math.abs(W.ship.th) * 180 / Math.PI; $('stList').textContent = Math.round(deg) + '\u00B0' + (W.ship.th < -0.01 ? ' \u25B6' : W.ship.th > 0.01 ? ' \u25C0' : ''); $('stListCard').classList.toggle('warn', deg >= 8); $('stListCard').style.background = deg >= STATIC_TILT * 180 / Math.PI ? '#f7c9c2' : deg >= 8 ? '#fbe7b5' : '';
+  $('stScore').textContent = G.score;
+}
+// ---------- menu ----------
+function totalStars() { let n = 0; for (const k in save.stars) n += save.stars[k]; return n; }
+function portUnlocked(i) { if (i === 0) return true; const prev = PORTS[i - 1].id; let done = 0; for (let k = 0; k < 3; k++) if (save.stars[prev + ':' + k]) done++; return done >= 2; }
+function showMenu() {
+  paused = false; G.phase = 'idle'; G.tut = -1; SFX.motor(0, 0); SFX.wind(0); hideEvent();
+  $('menuTag').textContent = pick(TXT.tag);
+  const d = localDate(), rec = save.daily.hist[d], dd = $('mDaily'); let dot = dd.querySelector('.pill');
+  if (!rec) { if (!dot) { dot = document.createElement('span'); dot.className = 'pill'; dd.appendChild(dot); } dot.textContent = tr('dailyNew'); } else if (dot) dot.remove();
+  const DC = dailyContract(d); $('mDailySub').textContent = rec ? tr('dailyDone', { t: fmtTime(rec.time), s: starStr(rec.stars) }) : tr('dailySub', { port: DC.port.name, n: DC.count });
+  let nextP = 0; for (let i = 0; i < PORTS.length; i++) if (portUnlocked(i)) nextP = i;
+  $('mPlaySub').textContent = totalStars() + ' / ' + (PORTS.length * 9) + ' \u2605 \u00B7 ' + PORTS[nextP].name;
+  $('mCredits').textContent = save.credits; refreshMuteIcons(); showScreen('scrMenu');
+}
+function showPorts() {
+  const g = $('portGrid'); g.innerHTML = ''; $('pStars').textContent = totalStars();
+  PORTS.forEach((P, i) => {
+    const un = portUnlocked(i), el = document.createElement('div'); el.className = 'port' + (un ? '' : ' lock');
+    const haz = [P.wind ? tr('hazWind') : '', P.waves ? tr('hazWaves') : '', P.fragile ? tr('hazFragile') : '', P.heavy ? tr('hazHeavy') : '', P.hazmat ? tr('hazHazmat') : '', P.night ? tr('hazNight') : ''].filter(Boolean).join(' \u00B7 ');
+    let h = '<b>' + esc(P.name) + '</b><small>' + esc(P.desc) + '</small><div class="haz">' + (haz || 'calm water') + ' \u00B7 ' + P.rows + '\u00D7' + P.tiers + '</div><div class="contracts">';
+    for (let k = 0; k < 3; k++) { const id = P.id + ':' + k, st = save.stars[id] || 0, best = save.best[id], unl = un && (k === 0 || save.stars[P.id + ':' + (k - 1)]); h += '<div class="contract' + (unl ? '' : ' lock') + '" data-c="' + k + '">' + tr('contractName', { n: k + 1 }) + '<span class="stars">' + (st ? starStr(st) : '\u2606\u2606\u2606') + '</span><span class="t">' + (best ? fmtTime(best.time) : (unl ? 'open' : '\uD83D\uDD12')) + '</span></div>'; }
+    h += '</div>' + (un ? '' : '<span class="lk">\uD83D\uDD12</span>'); el.innerHTML = h;
+    el.querySelectorAll('.contract').forEach(c => { c.onclick = () => { const k = +c.dataset.c; if (!un) { SFX.deny(); toast(tr('lockedPort', { p: PORTS[i - 1].name })); return; } if (k > 0 && !save.stars[P.id + ':' + (k - 1)]) { SFX.deny(); toast(tr('lockedContract')); return; } SFX.click(); startContract(makeContract(P.id, k, P.id + ':' + k), 'contract'); }; });
+    g.appendChild(el);
+  });
+  $('pNote').textContent = tr('sTime'); showScreen('scrPorts');
+}
+const UPGRADES = [{ id: 'damp', icon: '\uD83E\uDEA2', max: 2, cost: [150, 400] }, { id: 'speed', icon: '\u26A1', max: 2, cost: [200, 500] }, { id: 'twin', icon: '\u26D3', max: 1, cost: [600] }];
+function showUpgrades() {
+  const l = $('upList'); l.innerHTML = ''; $('uCredits').textContent = save.credits;
+  for (const U of UPGRADES) {
+    const lvl = save.up[U.id] || 0, el = document.createElement('div'); el.className = 'up';
+    const name = tr(U.id === 'damp' ? 'upDamp' : U.id === 'speed' ? 'upSpeed' : 'upTwin'), txt = tr(U.id === 'damp' ? 'upDampTxt' : U.id === 'speed' ? 'upSpeedTxt' : 'upTwinTxt');
+    el.innerHTML = '<div class="ic">' + U.icon + '</div><div class="tx"><b>' + name + '</b><small>' + txt + '</small><span class="lvl">' + (U.max > 1 ? 'LEVEL ' + lvl + ' / ' + U.max : lvl ? tr('upOwned') : '') + '</span></div>';
+    const b = document.createElement('button'); b.className = 'btn small' + (lvl >= U.max ? ' ghost' : ' green');
+    if (lvl >= U.max) { b.textContent = tr('upMax'); b.disabled = true; } else { const cost = U.cost[lvl]; b.textContent = tr('upBuy', { c: cost }); b.disabled = save.credits < cost; b.onclick = () => { if (save.credits < cost) { SFX.deny(); return; } save.credits -= cost; save.up[U.id] = lvl + 1; writeSave(); SFX.coin(); showUpgrades(); }; }
+    el.appendChild(b); l.appendChild(el);
+  }
+  showScreen('scrUpgrades');
+}
+function showDailyScreen() {
+  const d = localDate(), C = dailyContract(d), rec = save.daily.hist[d], num = dayDiff('2026-10-20', d) + 1;
+  $('dailyTxt').innerHTML = '<b>Manifest #' + num + ' \u00B7 ' + esc(C.port.name) + '</b>' + C.count + ' boxes \u00B7 ' + C.rows + '\u00D7' + C.tiers + ' \u00B7 par ' + fmtTime(C.par) + (rec ? '<br><span style="color:var(--teal)">' + tr('dailyDone', { t: fmtTime(rec.time), s: starStr(rec.stars) }) + '</span>' : '');
+  const s = $('dailyStreak'); s.innerHTML = ''; for (let i = 1; i <= 7; i++) { const el = document.createElement('i'); el.textContent = i; el.classList.toggle('on', i <= save.daily.streak); s.appendChild(el); }
+  $('dailyGo').textContent = rec ? tr('retry') : 'Start shift'; $('dailyNote').textContent = tr('dailyNote');
+  $('dailyGo').onclick = () => { SFX.click(); if (save.daily.last !== d) { save.daily.streak = save.daily.last === (() => { const y = new Date(d + 'T12:00:00'); y.setDate(y.getDate() - 1); return localDate(y); })() ? save.daily.streak + 1 : 1; save.daily.last = d; save.daily.bestStreak = Math.max(save.daily.bestStreak, save.daily.streak); writeSave(); } startDailyShift(); };
+  showScreen('scrDaily');
+}
+function showHelp() { $('helpBody').innerHTML = tr('helpHtml'); showScreen('scrHelp'); }
+// ---------- results ----------
+function shareText() { const r = G.result, C = G.C; return 'Harbor Crane \u00B7 ' + fmtDate(G.dailyDate) + ' \u00B7 ' + C.port.name + '\n' + (r.ok ? fmtTime(r.time) + ' \u00B7 ' + starStr(r.stars) : '\u2717 ' + tr('resultFail')) + ' \u00B7 ' + r.score + ' pts' + (r.damage === 0 && r.ok ? ' \u00B7 no damage' : '') + (save.daily.streak > 1 ? ' \u00B7 ' + tr('streakDays', { n: save.daily.streak }) : ''); }
+function showResult() {
+  const r = G.result, C = G.C, p = $('resPanel'); if (!r) return;
+  const daily = G.mode === 'daily';
+  let h = '<h2>' + (r.ok ? tr('resultDone') : tr('resultFail')) + '</h2><div class="sub">' + esc(C.port.name) + ' \u00B7 ' + (daily ? tr('daily') : G.mode === 'tutorial' ? 'Tutorial' : tr('contractName', { n: C.idx + 1 })) + (r.fail ? ' \u00B7 ' + tr(r.fail === 'time' ? 'failTime' : r.fail === 'capsize' ? 'failCapsize' : r.fail === 'hazmat' ? 'failHazmat' : 'failLost') : '') + '</div>';
+  if (r.ok) h += '<div class="stars">' + starStr(r.stars) + '</div>';
+  h += '<div class="score">' + r.score + '<small> pts</small></div>';
+  h += '<div class="breakdown"><div class="bd' + (r.ok && r.time <= C.par ? ' good' : '') + '"><b>' + fmtTime(r.time) + '</b><small>' + tr('bdTime') + ' \u00B7 ' + tr('bdPar') + ' ' + fmtTime(C.par) + '</small></div><div class="bd"><b>' + r.placed + '/' + C.count + '</b><small>' + tr('bdPlaced') + '</small></div><div class="bd' + (r.perfect ? ' good' : '') + '"><b>' + r.perfect + '</b><small>' + tr('bdPerfect') + '</small></div><div class="bd' + (r.damage ? ' bad' : ' good') + '"><b>' + r.damage + '</b><small>' + tr('bdDamage') + '</small></div><div class="bd"><b>+' + r.credits + '</b><small>' + tr('bdCredits') + '</small></div></div>';
+  if (r.newBest) h += '<div class="earn">\uD83C\uDFC6 ' + tr('newBest') + '</div>';
+  if (daily) h += '<div class="earn">' + tr('streakDays', { n: save.daily.streak }) + '</div><div class="share" id="shareTxt">' + esc(shareText()) + '</div><div class="row"><button class="btn small" id="rCopy">' + tr('copy') + '</button></div><p class="note">' + tr('comeBack') + '</p>';
+  h += '<div class="row" style="margin-top:10px">';
+  if (G.mode === 'tutorial') h += '<p class="note" style="width:100%;margin:0 0 8px">' + tr('tutDone') + '</p>';
+  if (!daily) h += (r.ok && nextContract(C) ? '<button class="btn blue" id="rNext">' + tr('next') + '</button>' : '') + '<button class="btn' + (r.ok ? ' ghost' : ' blue') + '" id="rRetry">' + tr('retry') + '</button>';
+  h += '<button class="btn ghost" id="rMenu">' + tr('menu') + '</button></div>';
+  if (!r.ok || r.stars < 3) h += '<p class="note">' + pick(TXT.tips) + '</p>';
+  p.innerHTML = h;
+  let rewardedHere = false;
+  const go = fn => () => { SFX.click(); if (!rewardedHere && G.mode !== 'daily' && midgameOk()) Platform.ad('midgame', () => fn()); else fn(); };
+  const bind = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  bind('rNext', go(() => { const n = nextContract(C); startContract(makeContract(n.port, n.idx, n.port + ':' + n.idx), 'contract'); }));
+  bind('rRetry', go(() => { if (daily) startDailyShift(); else startContract(makeContract(C.port.id, C.idx, C.port.id + ':' + C.idx), G.mode === 'tutorial' ? 'tutorial' : 'contract'); }));
+  bind('rMenu', () => { SFX.click(); showMenu(); });
+  bind('rCopy', () => copyText(shareText(), $('shareTxt')));
+  showScreen('scrResult');
+}
+function nextContract(C) { const i = PORTS.indexOf(C.port); if (C.idx < 2) return { port: C.port.id, idx: C.idx + 1 }; if (i + 1 < PORTS.length && portUnlocked(i + 1)) return { port: PORTS[i + 1].id, idx: 0 }; return null; }
+function copyText(text, el) {
+  const fail = () => { toast(tr('copyFail'), 3); try { const rg = document.createRange(); rg.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg); } catch (e) { /* ignore */ } };
+  const ok = () => { toast(tr('copied')); SFX.coin(); };
+  const legacy = () => { try { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;left:0;top:0'; document.body.appendChild(ta); ta.select(); const r = document.execCommand('copy'); ta.remove(); r ? ok() : fail(); } catch (e) { fail(); } };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(ok, legacy); return; } } catch (e) { /* fall through */ }
+  legacy();
+}
+// ---------- pause ----------
+function pauseGame() { if (G.phase !== 'play' || screen || G.popup) return; paused = true; clearInput(); SFX.click(); SFX.motor(0, 0); SFX.wind(0); refreshMuteIcons(); showScreen('scrPause'); }
+function resumeGame() { paused = false; lastFrameT = performance.now(); G.acc = 0; showScreen(null); }
+function restartContract() { const C = G.C; if (!C) return; if (G.mode === 'daily') startDailyShift(); else startContract(makeContract(C.port.id, C.idx, C.seed), G.mode); }
+function bindUI() {
+  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => { SFX.click(); showMenu(); };
+  $('mDaily').onclick = () => { SFX.init(); SFX.click(); showDailyScreen(); };
+  $('mPlay').onclick = () => { SFX.init(); SFX.click(); showPorts(); };
+  $('mUpgrades').onclick = () => { SFX.init(); SFX.click(); showUpgrades(); };
+  $('mHelp').onclick = () => { SFX.init(); SFX.click(); showHelp(); };
+  $('btnHelp').onclick = () => { if (G.phase !== 'play') return; paused = true; SFX.click(); showHelp(); };
+  $('btnMute').onclick = () => { SFX.init(); setMuted(!save.muted); SFX.click(); };
+  $('btnPause').onclick = () => pauseGame();
+  $('btnTwin').onclick = () => { SFX.click(); setTwin(!twinOn); };
+  $('pResume').onclick = () => resumeGame();
+  $('pSound').onclick = () => { setMuted(!save.muted); SFX.click(); };
+  $('pShake').onclick = () => { save.shake = !save.shake; writeSave(); refreshMuteIcons(); SFX.click(); };
+  $('pRestart').onclick = () => { SFX.click(); paused = false; restartContract(); };
+  $('pHelp').onclick = () => { SFX.click(); showHelp(); };
+  $('pQuit').onclick = () => { SFX.click(); paused = false; if (G.mode === 'tutorial') { save.tutorial = true; writeSave(); } showMenu(); };
+  // touch pads: hold buttons, multi-touch safe
+  const padBtn = (id, key) => { const el = $(id); const on = e => { e.preventDefault(); usedTouch = true; SFX.init(); pads[key] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } }; const off = e => { pads[key] = false; el.classList.remove('on'); }; el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('lostpointercapture', off); };
+  padBtn('padL', 'left'); padBtn('padR', 'right'); padBtn('padU', 'up'); padBtn('padD', 'down');
+  const gb = $('btnGrab'); gb.addEventListener('pointerdown', e => { e.preventDefault(); usedTouch = true; SFX.init(); if (inputBlocked()) return; grabEdge = true; gb.classList.add('on'); setTimeout(() => gb.classList.remove('on'), 120); });
+}
+
+// =====================================================================
+// 11. INPUT (keyboard, gamepad; pads are bound in bindUI)
+// =====================================================================
+function clearInput() { for (const k in keys) keys[k] = false; for (const k in pads) pads[k] = false; grabEdge = false; for (const el of document.querySelectorAll('.pad button')) el.classList.remove('on'); }
+function inputBlocked() { return screen || paused || Platform.adBusy || G.phase !== 'play'; }
+const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
+window.addEventListener('keydown', e => {
+  SFX.init(); const onBtn = e.target && /BUTTON|INPUT|TEXTAREA/.test(e.target.tagName);
+  if (!/INPUT|TEXTAREA/.test(e.target && e.target.tagName)) usedTouch = false;
+  if (KEYMAP[e.code]) { e.preventDefault(); if (!inputBlocked()) keys[KEYMAP[e.code]] = true; return; }
+  if (e.repeat) return;
+  if (e.code === 'KeyM' && !onBtn) { setMuted(!save.muted); return; }
+  if (e.code === 'Escape' || (e.code === 'KeyP' && !onBtn)) { if (screen === 'scrPause') resumeGame(); else if (screen === 'scrHelp' && G.phase === 'play') { paused = false; showScreen(null); } else if (!screen && G.phase === 'play' && !G.popup) pauseGame(); return; }
+  if (e.code === 'Space') { e.preventDefault(); if (onBtn && e.target.closest('.screen')) return; if (!inputBlocked()) grabEdge = true; return; }
+  if (e.code === 'KeyR' && !onBtn && G.phase === 'play' && !screen && G.mode !== 'tutorial') { restartContract(); return; }
+  if (e.code === 'KeyT' && !onBtn && save.up.twin && G.phase === 'play') { setTwin(!twinOn); return; }
+  if (e.code === 'Enter' && screen === 'scrResult') { const b = $('rNext') || $('rRetry'); if (b) b.click(); }
+});
+window.addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+window.addEventListener('blur', () => clearInput());
+window.addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('.panel'))) e.preventDefault(); }, { passive: false });
+window.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => { SFX.init(); if (e.pointerType === 'touch') usedTouch = true; cv.focus(); e.preventDefault(); if (usedTouch) $('pads').classList.toggle('hidden', !(G.phase === 'play' && !screen)); });
+let gpPrevA = false;
+function pollGamepad() {
+  if (!navigator.getGamepads) return; let gp = null; try { for (const g of navigator.getGamepads()) if (g && g.connected) { gp = g; break; } } catch (e) { gp = null; }
+  if (!gp) { G.gp.left = G.gp.right = G.gp.up = G.gp.down = false; return; }
+  const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, dp = gp.buttons;
+  G.gp.left = ax < -0.4 || (dp[14] && dp[14].pressed); G.gp.right = ax > 0.4 || (dp[15] && dp[15].pressed); G.gp.up = ay < -0.4 || (dp[12] && dp[12].pressed); G.gp.down = ay > 0.4 || (dp[13] && dp[13].pressed);
+  const a = !!(dp[0] && dp[0].pressed); if (a && !gpPrevA && !inputBlocked()) grabEdge = true; gpPrevA = a;
+  if (dp[9] && dp[9].pressed && !pollGamepad.start) { if (screen === 'scrPause') resumeGame(); else if (!screen && G.phase === 'play') pauseGame(); } pollGamepad.start = !!(dp[9] && dp[9].pressed);
+}
+
+// =====================================================================
+// 12. TUTORIAL (Port Marrow: drive, lower, grab, carry, release, balance)
+// =====================================================================
+function showTutStep() { if (G.tut < 0) return; showHint(tr('t' + (G.tut + 1)) + ' <span class="skip" id="skipTut">' + tr('skip') + '</span>'); positionHand(); }
+function finishTutorial() { save.tutorial = true; writeSave(); G.tut = -1; G.tutBox = null; hideHint(); positionHand(); }
+function skipTutorial() { if (G.tut < 0) return; SFX.click(); finishTutorial(); }
+function positionHand() {
+  const h = $('tutHand'); let target = null;
+  const W = G.W, inGame = G.phase === 'play' && !screen;
+  if (inGame && G.tut >= 0 && W) {
+    const r = cv.getBoundingClientRect(), touch = usedTouch;
+    const elAt = id => { const e = $(id); if (!e || e.closest('.hidden')) return null; const b = e.getBoundingClientRect(); return b.width ? [b.left + b.width / 2, b.top + b.height * 0.35] : null; };
+    if (G.tut === 0 && G.tutBox) { const [x, y] = boxCenter(G.tutBox); target = touch ? elAt('padR') : [r.left + wx(x), r.top + wy(y + BOX_H / 2 + 1)]; }
+    else if (G.tut === 1) target = touch ? elAt('padD') : (G.tutBox ? [r.left + wx(boxCenter(G.tutBox)[0]), r.top + wy(boxCenter(G.tutBox)[1] + 3)] : null);
+    else if (G.tut === 2 || G.tut === 4) target = touch ? elAt('btnGrab') : elAt('keys');
+    else if (G.tut === 3 && G.tutSlot) { const [x, y] = shipToWorld(W, slotX(W, G.tutSlot[0]), slotY(G.tutSlot[1])); target = [r.left + wx(x), r.top + wy(y + 2)]; }
+    else if (G.tut === 5) target = elAt('stListCard');
+  }
+  h.classList.toggle('show', !!target); if (target) { h.style.left = Math.round(target[0]) + 'px'; h.style.top = Math.round(target[1]) + 'px'; }
+}
+
+// =====================================================================
+// 13. LAYOUT, LOOP, BOOT, DEBUG
+// =====================================================================
+function layout() {
+  VW = innerWidth; VH = innerHeight; DPR = Math.min(2, devicePixelRatio || 1);
+  UI = clamp(Math.min(VW / 1100, VH / 640), 1, 1.5); document.documentElement.style.setProperty('--ui', UI);
+  if (cv.width !== Math.round(VW * DPR) || cv.height !== Math.round(VH * DPR)) { cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR); }
+  const portrait = VH > VW * 1.1, top = portrait ? 0 : 0;
+  layoutCamera(VW, portrait ? VH : VH); if (portrait) { CAM.oy -= 0; }
+  dirty = true;
+}
+function tick(dt) {
+  const active = !paused && !screen && !Platform.adBusy;
+  if (active && G.phase === 'play') { pollGamepad(); stepGame(dt); dirty = true; }
+  if (G.phase !== 'idle' && (dirty || G.phase === 'play')) { dirty = false; render(VW, VH); if (G.tut >= 0 && G.tut !== 2 && G.tut !== 4 && G.tut !== 5) positionHand(); }
+  if (hintT > 0) { hintT -= dt; if (hintT <= 0) hideHint(); }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, Math.max(0, (now - lastFrameT) / 1000)); lastFrameT = now;
+  if (document.hidden) return;
+  tick(dt);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { SFX.suspend(); clearInput(); if (G.phase === 'play' && !screen && !G.popup) pauseGame(); }
+  else { SFX.resume(); lastFrameT = performance.now(); G.acc = 0; }
+  syncGameplay();
+});
+async function boot() {
+  try { FONT = getComputedStyle(document.body).fontFamily || FONT; } catch (e) { /* ignore */ }
+  layout(); window.addEventListener('resize', () => { layout(); positionHand(); });
+  try { await initPlatform(); } catch (e) { Platform.sdk = null; }
+  loadSave(); applyMute(); bindUI(); checkAdblock();
+  loadingDone();
+  const q = new URLSearchParams(location.search);
+  if (isTouch() && !q.has('menu')) usedTouch = navigator.maxTouchPoints > 0 && VW < 1100;
+  if (!save.tutorial && !q.has('menu')) startTutorial(); else showMenu();
+  if (VH > VW * 1.1) toast(tr('rotate'), 3.5);
+  cv.focus();
+  requestAnimationFrame(t => { lastFrameT = t; frame(t); });
+  if (DEBUG) window.HC = {
+    G, save, PORTS, keys, pads, Platform, setTwin, startContract, startTutorial, startDailyShift, makeContract, dailyContract, finishContract, showMenu, showPorts, showUpgrades, showDailyScreen, showHelp, showResult, pauseGame, resumeGame, restartContract, boxCenter, shipToWorld, slotX, slotY, spawnReplacement, tryGrab, writeSave, layout,
+    get W() { return G.W; }, get screen() { return screen; },
+    press(k, on) { keys[k] = !!on; }, grab() { grabEdge = true; }, bot(on) { G.bot = !!on; },
+    sim(sec) { let t = 0; while (t < sec) { tick(1 / 60); t += 1 / 60; } return { phase: G.phase, t: G.W && G.W.t, placed: G.W && G.W.stats.placed, screen }; },
+    setTouch(v) { usedTouch = !!v; showScreen(screen); },
+  };
+}
+boot();
+</script>
+</body>
+</html>
