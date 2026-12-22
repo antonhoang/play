@@ -435,7 +435,7 @@ body.portrait #hud .val{font-size:15px}
   <div id="menuTop"><canvas id="logoCv"></canvas><div id="menuTag">Place the charges. Bring it down into its own footprint.</div></div>
   <div id="menuCard" class="bp z">
     <div class="lbl">Work orders &#xB7; Brannigan Demolition</div>
-    <button id="mPlay" class="btn det big"><canvas class="ico" data-i="plunger"></canvas><span><span id="mPlayTxt">Start work</span><small id="mPlaySub">The Gatehouse</small></span></button>
+    <button id="mPlay" class="btn det big"><canvas class="ico" data-i="plunger"></canvas><span><span>Continue</span><small id="mPlaySub">The Gatehouse</small></span></button>
     <button id="mBoard" class="mrow"><canvas data-i="survey"></canvas><span><b>Contracts</b><small id="mBoardSub">6 sites, 24 jobs</small></span><i id="mStars">0 / 72</i></button>
     <button id="mDaily" class="mrow"><canvas data-i="cut"></canvas><span><b>Daily job</b><small id="mDailySub">-</small></span><i id="mStreak"></i></button>
     <button id="mWeekly" class="mrow"><canvas data-i="plunger"></canvas><span><b>Landmark of the week</b><small id="mWeeklySub">-</small></span><i id="mWeekLeft"></i></button>
@@ -2127,7 +2127,7 @@ const pct = v => (Math.floor(v * 1000) / 10).toFixed(1) + '%';
 // =====================================================================
 const TXT = {
   en: {
-    start: 'Start work', cont: 'Continue', contracts: 'Contracts', daily: 'Daily job', weekly: 'Landmark', licences: 'Licences', settings: 'Settings',
+    contracts: 'Contracts', daily: 'Daily job', weekly: 'Landmark', licences: 'Licences', settings: 'Settings',
     tag: 'Place the charges. Bring it down into its own footprint.',
     budget: 'Budget', charges: 'Charges', wind: 'Wind', detonate: 'Detonate', survey: 'Survey', skipTut: 'Skip tutorial',
     nCharges: '{n} charges', oneCharge: '1 charge', noCharges: 'no charges yet',
@@ -2262,7 +2262,6 @@ const I18N = {
     "First job, rookie. Two charges on the left side and she folds into the lot.": "Primer trabajo. Dos cargas en el lado izquierdo y se pliega sobre el solar.",
     "Left at zero, middle half a second later. Let's see it.": "La izquierda a cero, la del medio medio segundo despu\u00E9s. A ver.",
     "Right. You know the drill: take the supports, mind the neighbours.": "Bien. Ya sabes c\u00F3mo va: quita los apoyos y cuida a los vecinos.",
-    "Start work": "Empezar",
     "Continue": "Continuar",
     "Contracts": "Contratos",
     "Daily job": "Trabajo del d\u00EDa",
@@ -2660,7 +2659,6 @@ const I18N = {
     "First job, rookie. Two charges on the left side and she folds into the lot.": "Primeiro trabalho. Duas cargas do lado esquerdo e ele dobra para dentro do terreno.",
     "Left at zero, middle half a second later. Let's see it.": "A esquerda no zero, a do meio meio segundo depois. Vamos ver.",
     "Right. You know the drill: take the supports, mind the neighbours.": "Certo. Voc\u00EA j\u00E1 sabe: tire os apoios e cuide dos vizinhos.",
-    "Start work": "Come\u00E7ar",
     "Continue": "Continuar",
     "Contracts": "Contratos",
     "Daily job": "Trabalho do dia",
@@ -6350,9 +6348,9 @@ function startLevel(L, kind) {
   refreshHUD();
   FM.expr = 'neutral';
   if (!L.ct.tut) foremanSay(L.ct.brief || '', 'think', 6);
-  if (L.ct.tut && !save.tutorial) startTutorial(); else { STATE.tut = null; $('bSkipTut').classList.add('hidden'); }
+  if (L.ct.tut && !save.tutorial) startTutorial(); else { STATE.tut = null; for (const id of ['tip', 'bSkipTut']) $(id).classList.add('hidden'); $('fmSay').classList.remove('tuck'); }
   syncGameplay();
-  save.lastId = L.id; writeSave();
+  if (STATE.kind === 'contract') { save.lastId = L.id; writeSave(); }
 }
 function startContract(id) {
   const ct = contractById(id); if (!ct) return;
@@ -6844,7 +6842,6 @@ function openMenu() {
   const nj = save.tutorial ? nextJob() : CONTRACTS[0];
   if (!LV || (nj && STATE.L && STATE.L.id !== nj.id && STATE.kind !== 'contract')) { const ct = nj || contractById(save.lastId) || CONTRACTS[0]; STATE.L = makeLevel(ct); STATE.kind = 'contract'; buildLevelView(STATE.L); }
   else if (LV) { placeMembers(LV.base); for (const mi of LV.mem) { mi.state = 0; mi.glassGone = false; } for (const ps of [LV.dust, LV.puff, LV.debris, LV.bricks, LV.sparks, LV.flash, LV.burst, LV.glass, LV.rubble]) ps.clear(); }
-  $('mPlayTxt').textContent = save.tutorial ? tr('cont') : tr('start');
   $('mPlaySub').textContent = nj ? nj.name + ' \u00B7 ' + (SITES.find(x => x.id === nj.site) || {}).name : T("All contracts done: try for three stars");
   $('mStars').textContent = totalStars() + ' / ' + CONTRACTS.length * 3 + '\u2605';
   $('mBoardSub').textContent = (T("{0} of 6 sites open", [SITES.filter(x => siteOpen(x.id)).length]));
@@ -6861,6 +6858,16 @@ function openMenu() {
     : nj ? [(T("Next up: {0}. Survey first, then we talk charges.", [nj.name])), (T("Coffee's on. {0} won't knock itself down.", [nj.name]))] : [T("Every job on the board is done. Now do them cleaner.")];
   $('menuSay').textContent = lines[Math.floor(Math.random() * lines.length)];
   showScreen('scrMenu');
+}
+// Opens the game in play, on boot and with a whole new save: the Gatehouse until the tutorial is done, then the first open job
+// without a star (jobs whose licence is not held are passed over), then today's daily job, then the job with the fewest stars.
+function openGame() {
+  if (!RR) return;
+  const stars = c => save.stars[c.id] || 0, can = CONTRACTS.filter(c => siteOpen(c.site) && (!c.needs || save.lic[c.needs]));
+  const next = save.tutorial ? can.find(c => !stars(c)) : CONTRACTS[0];
+  if (!next && !save.daily.best[localDate()]) { startDaily(); return; }
+  const ct = next || can.reduce((a, b) => (stars(b) < stars(a) ? b : a), can.find(c => c.id === save.lastId) || can[0]);
+  startLevel(makeLevel(ct), 'contract');
 }
 function continueCareer() {
   if (!save.tutorial) { startContract('w1'); return; }
@@ -7056,13 +7063,11 @@ function confirmStartOver(on) {
   col.classList.toggle('hidden', on); $('stConfirm').classList.toggle('hidden', !on);
   if (!h.dataset.txt) h.dataset.txt = h.textContent; h.textContent = on ? T('Start over?') : h.dataset.txt;
 }
-// Swap in a whole new save and open the contract board as on boot: Start over, or a richer save from a late SDK.
+// Swap in a whole new save and open the game as on boot: Start over, or a richer save from a late SDK.
 function restartWith(s) {
-  clearInput(); confirmStartOver(false); showScreen(null);
-  adoptSave(s); writeSave(); applyMute(); STATE.tut = null;
-  const ct = (save.tutorial && nextJob()) || contractById(save.lastId) || CONTRACTS[0];
-  if (RR) { startLevel(makeLevel(ct), 'contract'); STATE.tut = null; }
-  openMenu();
+  clearInput(); confirmStartOver(false);
+  adoptSave(s); writeSave(); applyMute();
+  openGame();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
@@ -7189,12 +7194,11 @@ async function boot() {
   if (!initRender()) { loadingDone(); return; }
   try { if (typeof SK !== 'undefined' && SK.init) { initSound(); } } catch (e) { console.warn(e); }
   applyMute();
-  const ct = contractById(save.lastId) || CONTRACTS[0]; STATE.L = makeLevel(ct); buildLevelView(STATE.L);
-  CAM.pos = fitCamera(siteROI(STATE.L, 'blast'), {}, 0.2, 0.1).pos; CAM.target = fitCamera(siteROI(STATE.L, 'blast'), {}, 0.2, 0.1).target;
+  openGame();
   R3D.loop({ update() {}, render: frame, onPause() { syncGameplay(); }, onResume() { lastFrameT = performance.now(); syncGameplay(); } });
   document.addEventListener('visibilitychange', syncGameplay);
   requestAnimationFrame(() => requestAnimationFrame(() => { loadingDone(); }));
-  if (QS.get('start')) startContract(QS.get('start')); else if (QS.has('daily')) startDaily(); else openMenu();
+  if (QS.get('start')) startContract(QS.get('start')); else if (QS.has('daily')) startDaily();
   if (DEBUG) installDebug();
 }
 function initSound() {

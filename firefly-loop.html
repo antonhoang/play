@@ -1552,7 +1552,7 @@ function resetWorld(isDemo) {
     time: 0, kills: 0, loops: 0, bestLoop: 0, level: 1, xp: 0, xpNeed: xpNeed(1), pending: 0, up: {}, rerolls: isDemo ? 0 : ml('reroll'),
     combo: 0, comboT: 0, streak: 0, lastLoopT: -99, bonusFF: 0, loopFF: 0, victory: false, boss: null, bossSeen: {}, firstLoopKillT: -1, firstLevelT: -1,
     ended: false, victoryT: -1, choices: [], moteChain: 0, moteT: 0, tutorial: !isDemo && !meta.tutorialDone, tutDone: false, synOn: {}, msgShown: {}, hintT: 0,
-    peakEnemies: 0, hits: {}, lastKillLoopSim: -9, pendingSince: -1, revived: false,
+    peakEnemies: 0, hits: {}, lastKillLoopSim: -9, pendingSince: -1, revived: false, waiting: false,
   });
   recalc(); P.hp = P.maxHp;
   if (!isDemo) {
@@ -1574,7 +1574,7 @@ function resetWorld(isDemo) {
 // =====================================================================
 const G = { cs: 64, x0: -ARENA - 800, y0: -ARENA - 800, cols: 0, rows: 0, head: null, next: new Int32Array(2048) };
 G.cols = G.rows = Math.ceil((2 * (ARENA + 800)) / G.cs);
-G.head = new Int32Array(G.cols * G.rows);
+G.head = new Int32Array(G.cols * G.rows).fill(-1);   // -1 = an empty cell: the first frame asks before the first gBuild()
 function gBuild() {
   G.head.fill(-1);
   if (G.next.length < enemies.length) G.next = new Int32Array(enemies.length * 2);
@@ -2469,9 +2469,10 @@ function applyUpgrade(id, silent) {
 // =====================================================================
 function update(dt) {
   simTime += dt;
-  if (!demo && !R.ended && P.alive) R.time += dt;
+  if (R.waiting && (P.vx || P.vy)) R.waiting = false;
+  if (!demo && !R.waiting && !R.ended && P.alive) R.time += dt;
   if (R.comboT > 0) { R.comboT -= dt; if (R.comboT <= 0) R.combo = 0; }
-  updateDirector(dt);
+  if (!R.waiting) updateDirector(dt);
   updatePlayer(dt);
   updateEnemies(dt);
   separate();
@@ -3156,7 +3157,7 @@ function refreshMuteIcon() {
 // ---- run flow ----
 function startRun() {
   if (Platform.adBusy) return;
-  SFX.init(); closeModal();
+  closeModal();
   resetWorld(false); hudReset();
   SCR = 'playing'; showScreen(null);
   SFX.ambient(0.5);
@@ -3549,7 +3550,7 @@ window.__game = {
 };
 
 // =====================================================================
-// 25. BOOT: draw loading -> SDK init (optional) -> build art -> load save -> title (live demo) -> loadingStop
+// 25. BOOT: draw loading -> SDK init (optional) -> build art -> load save -> loadingStop -> straight into a run
 // =====================================================================
 function drawLoading() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -3574,10 +3575,10 @@ async function boot() {
   setTouchUI(touchUI);
   applyMute();
   booted = true;
-  startDemo();
   loadingDone();
-  syncGameplay();
-  lastNow = clockNow();
+  startRun();
+  R.waiting = true;                 // nobody has pressed anything yet: the night starts with the first flight
+  focusGame();
   if (CAPTURE) frame(vNow);
   else requestAnimationFrame(t => { lastNow = t; frame(t); });
 }

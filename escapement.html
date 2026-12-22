@@ -344,6 +344,36 @@ body.scn-menu #logo{display:none} body.portrait #menuCol .mtag{text-align:center
 <div id="toast"></div>
 <div id="adBlock" class="hidden"></div>
 <script>
+// roundRect for browsers without it (Safari before 16, old Chrome; Playgama 2026-12: "roundRect is not a function"):
+// the same path drawn with arcTo; radii as a number or a list of 1-4 numbers, like the standard method
+(function () {
+  const add = (P) => { if (!P || P.roundRect) return; P.roundRect = function (x, y, w, h, r) {
+    let rs = Array.isArray(r) ? r.map(v => (typeof v === 'object' && v ? v.x || 0 : +v || 0)) : [+r || 0];
+    rs = rs.length === 1 ? [rs[0], rs[0], rs[0], rs[0]] : rs.length === 2 ? [rs[0], rs[1], rs[0], rs[1]] : rs.length === 3 ? [rs[0], rs[1], rs[2], rs[1]] : rs.slice(0, 4);
+    if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+    const k = Math.min(1, w / Math.max(1e-9, rs[0] + rs[1], rs[2] + rs[3]), h / Math.max(1e-9, rs[0] + rs[3], rs[1] + rs[2]));
+    const [tl, tr, br, bl] = rs.map(v => Math.max(0, v) * k);
+    this.moveTo(x + tl, y); this.arcTo(x + w, y, x + w, y + h, tr); this.arcTo(x + w, y + h, x, y + h, br);
+    this.arcTo(x, y + h, x, y, bl); this.arcTo(x, y, x + w, y, tl); this.closePath();
+  }; };
+  add(window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype);
+  add(window.Path2D && Path2D.prototype);
+})();
+// Canvas radii never go below 0: a shrinking animation or a small screen handed arc/ellipse/createRadialGradient a negative
+// radius, which throws IndexSizeError and drops the whole frame (Playgama error log, 2026-12). Every draw call in the game
+// goes through these, so a radius below 0 draws as 0.
+(function () {
+  const pos = v => (v < 0 ? 0 : v);
+  const C = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  for (const P of [C, window.Path2D && Path2D.prototype]) {
+    if (!P || P.__radii) continue; P.__radii = true;
+    const arc = P.arc, arcTo = P.arcTo, ell = P.ellipse;
+    if (arc) P.arc = function (x, y, r, a0, a1, ccw) { return arc.call(this, x, y, pos(r), a0, a1, !!ccw); };
+    if (arcTo) P.arcTo = function (x1, y1, x2, y2, r) { return arcTo.call(this, x1, y1, x2, y2, pos(r)); };
+    if (ell) P.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) { return ell.call(this, x, y, pos(rx), pos(ry), rot, a0, a1, !!ccw); };
+  }
+  if (C && C.createRadialGradient) { const rg = C.createRadialGradient; C.createRadialGradient = function (x0, y0, r0, x1, y1, r1) { return rg.call(this, x0, y0, pos(r0), x1, y1, pos(r1)); }; }
+})();
 'use strict';
 
 /* =====================================================================
@@ -1579,7 +1609,7 @@ const TXT = {
   nextClient: 'Next client', rateStand: 'Rate stand overnight', onStand: 'On the rate stand', x2: 'Double fee', noAd: 'No ad available right now', adblock: 'ad blocker on', doubled: 'Fee doubled!',
   chrono: 'CHRONOMETER', standFull: 'The rate stand is full until tomorrow.',
   // menu
-  menuTag: 'A watchmaker\u2019s night bench', play: 'Open the shop', cont: 'Continue', daily: 'Watch of the Day', wall: 'Collection', shop: 'Supplier', help: 'How to repair', tutorial: 'Replay tutorial',
+  menuTag: 'A watchmaker\u2019s night bench', cont: 'Continue', daily: 'Watch of the Day', wall: 'Collection', shop: 'Supplier', help: 'How to repair', tutorial: 'Replay tutorial',
   dayN: 'Day {n}', clientN: 'Client {i}/{n}', streakDays: '{n}-day streak',
   // misc
   skip: 'Skip tutorial', paused: 'Paused', resume: 'Resume', quit: 'Quit to menu', soundOn: 'Sound: On', soundOff: 'Sound: Off', shakeOn: 'Screen shake: On', shakeOff: 'Screen shake: Off',
@@ -2023,7 +2053,6 @@ const I18N = {
     "It drifted <b>{0} s</b> overnight. Not quite what was promised.": "Se desvi\u00F3 <b>{0} s</b> durante la noche. No es justo lo prometido.",
     "Good morning": "Buenos d\u00EDas",
     "The post, and the rate stand from last night.": "El correo, y el banco de pruebas de anoche.",
-    "Open the shop": "Abrir el taller",
     "Master a Watch of the Day (900+) or earn a gift and it hangs here.": "Domina un Reloj del d\u00EDa (900+) o gana un regalo y se colgar\u00E1 aqu\u00ED.",
     "The collection wall": "La pared de la colecci\u00F3n",
     "{0} piece{1} restored and kept.": "{0} pieza{1} restaurada{1} y guardada{1}.",
@@ -2844,7 +2873,6 @@ const I18N = {
     "It drifted <b>{0} s</b> overnight. Not quite what was promised.": "Desviou <b>{0} s</b> durante a noite. N\u00E3o \u00E9 bem o prometido.",
     "Good morning": "Bom dia",
     "The post, and the rate stand from last night.": "O correio, e a bancada de testes de ontem \u00E0 noite.",
-    "Open the shop": "Abrir a oficina",
     "Master a Watch of the Day (900+) or earn a gift and it hangs here.": "Domine um Rel\u00F3gio do dia (900+) ou ganhe um presente e ele fica aqui.",
     "The collection wall": "A parede da cole\u00E7\u00E3o",
     "{0} piece{1} restored and kept.": "{0} pe\u00E7a{1} restaurada{1} e guardada{1}.",
@@ -3385,9 +3413,14 @@ Platform.ad = (type, done) => {
   } catch (e) { finish(false); }
   return true;
 };
+const HOST_AD_GAP = 60000;       // ms: with a host that paces interstitials, no midgame within a minute of any ad of ours
 function midgameOk() {
   if (!Platform.canAd() || Platform.adBusy || Platform.adblock) return false;
   const now = Date.now();
+  // A host that paces interstitials itself (its SDK says ad.pacesInterstitials: Playgama Bridge holds back the first one
+  // and keeps its own minimum gap, and answers a request inside that gap with an immediate "failed") gets every natural
+  // pause; only an ad the player just watched here (a rewarded) holds it back.
+  if (Platform.sdk && Platform.sdk.ad && Platform.sdk.ad.pacesInterstitials) return !Platform.lastAdT || now - Platform.lastAdT >= HOST_AD_GAP;
   return !!Platform.playT0 && now - Platform.playT0 >= AD_GAP && (!Platform.lastAdT || now - Platform.lastAdT >= AD_GAP);
 }
 function adBlock(on) { $('adBlock').classList.toggle('hidden', !on); }
@@ -6892,6 +6925,7 @@ const TUT = {
     save.tutorial = Math.max(save.tutorial, 1); writeSave();
     say(T("There. It only needed a little love. Now, a real customer."), '', 3);
     setTimeout(() => {
+      if (!G.tut) return;   // skipped meanwhile
       const job = genJob(hashStr('tutorial-penn'), { cal: 'L16', faults: [{ k: 'gum', j: 'j_bal_l' }], extra: false, power: 0.75, client: regularClient('penn'), regular: 'penn', story: T("It stops every night, and by morning it has given up. It never used to."), desc: T("A railway pocket watch, 1931"), target: 10, fee: 60 });
       job.tutorial = 2;
       startJob(job); W_.bias = 46; W_.parts.balance.stud = 0.4; bump(); W_.first = { DU: perf(W_, 'DU'), CD: perf(W_, 'CD') };
@@ -6899,7 +6933,7 @@ const TUT = {
     }, 900);
   },
   finish() { save.tutorial = 2; writeSave(); G.tut = null; hideHand(); UI.hud(); UI.rack(); },
-  skip() { G.tut = null; save.tutorial = 2; writeSave(); hideHand(); hideSheet(); W_ = null; G.job = null; startCareerJob(); },
+  skip() { TUT.finish(); openShop(); },
   on(evt, a, b) {
     if (evt === 'return' && G.tut && G.job && G.job.tutorial === 2) { /* handled by done */ }
     const s = TUT.cur(); if (!s || !G.tut) return;
@@ -7007,7 +7041,7 @@ function showMorning(after) {
   const rows = L.map((l, i) => l.kind === 'stand'
     ? `<div class="item"><canvas data-ml="${i}" width="128" height="128" style="border-radius:50%"></canvas><div class="grow"><div class="nm">${esc(T(l.name))} \u00B7 ${esc(l.cal)}</div><div class="ds">${l.ok ? `${T("Kept time on the rate stand: <b>{0} s</b> in 24 hours. A thank-you note and a tip.", [fmtSigned(l.drift)])}` : `${T("It drifted <b>{0} s</b> overnight. Not quite what was promised.", [fmtSigned(l.drift)])}`}</div></div>${l.ok ? `<span class="tag green">+${fmtMoney(l.tip)}</span>` : `<span class="tag red">${T("late")}</span>`}</div>`
     : `<div class="item"><div class="grow"><div class="nm">${esc(T(l.title || ''))}</div><div class="ds">${esc(T(l.text || ''))}</div></div></div>`).join('');
-  showSheet(`<h2>${T("Good morning")}</h2><p style="text-align:center">${T("The post, and the rate stand from last night.")}</p><div class="track-rule"></div><div class="list">${rows}</div><div class="btns"><button class="btn blue wide" id="mnOk">${T("Open the shop")}</button></div>`, '');
+  showSheet(`<h2>${T("Good morning")}</h2><p style="text-align:center">${T("The post, and the rate stand from last night.")}</p><div class="track-rule"></div><div class="list">${rows}</div><div class="btns"><button class="btn blue wide" id="mnOk">${TXT.nextClient}</button></div>`, '');
   L.forEach((l, i) => { const c = document.querySelector(`canvas[data-ml="${i}"]`); if (c && l.look) drawPortrait(c, l.look, l.ok ? 'happy' : 'worried', l.key); });
   $('mnOk').onclick = () => { SFX.click(); L.forEach(l => { l.read = true; }); writeSave(); hideSheet(); after(); };
   SFX.play('paper');
@@ -7277,13 +7311,12 @@ function drawTape(c, w, pf, tgt) {   // a printed strip from a perf snapshot (de
 }
 function nextJob() {
   const wasTut = G.job && G.job.tutorial; W_ = null; G.result = null;
-  if (G.daily) { G.daily = false; showMenu(); return; }
-  if (G.job && G.job.estate) { G.job = null; showMenu(); return; }
+  if (G.daily || (G.job && G.job.estate)) { showMenu(); return; }
   if (wasTut) { TUT.finish(); save.jobInDay = 0; writeSave(); startCareerJob(); return; }
   save.jobInDay++;
   if (save.jobInDay >= 3) { save.jobInDay = 0; save.day++; writeSave(); dayEnd(); return; }
   writeSave();
-  if (midgameOk() && !G.lastWasRewarded) Platform.ad('midgame', () => startCareerJob()); else startCareerJob();
+  if (midgameOk() && !G.lastWasRewarded) Platform.ad('midgame', () => showMorning(startCareerJob)); else showMorning(startCareerJob);
 }
 function startCareerJob() { G.jobIdx = save.jobInDay; startJob(careerJob(save.day, save.jobInDay)); }
 function dayEnd() {
@@ -7294,18 +7327,25 @@ function dayEnd() {
     <div class="score" style="margin:6px 0"><span>${TXT.ranks[rk]}${next ? ' \u2192 ' + TXT.ranks[rk + 1] : ''}</span><span class="bar" style="width:160px"><i style="width:${pct}%"></i></span><span class="v">${pct}%</span></div>
     ${onStand ? `<p style="text-align:center">${T(onStand > 1 ? "{0} watches on the rate stand. Come back tomorrow to read them." : "{0} watch on the rate stand. Come back tomorrow to read them.", [onStand])}</p>` : ''}
     <div class="btns"><button class="btn" id="deShop">${TXT.shop}</button><button class="btn blue" id="deNext">${T("Open {0}", [tr('dayN', { n: save.day })])}</button></div>`, 'small');
-  $('deNext').onclick = () => { SFX.click(); hideSheet(); if (midgameOk()) Platform.ad('midgame', () => startCareerJob()); else startCareerJob(); };
+  $('deNext').onclick = () => { SFX.click(); hideSheet(); if (midgameOk()) Platform.ad('midgame', () => showMorning(startCareerJob)); else showMorning(startCareerJob); };
   $('deShop').onclick = () => { SFX.click(); showSupplier(dayEnd); };
   SFX.sting('levelup');
 }
 // ---- scenes: menu and counter are drawn by section 12; here the switching
+// Opens the game in play (on boot, with a whole new save, after "Skip tutorial"): Hedda's lesson until it is done, then the
+// career's next client, their watch on the bench already. Unread letters wait for the next pause between clients.
+function openShop() {
+  hideSheet(); G.paused = false; G.daily = false; G.result = null;
+  if (save.tutorial < 2) { TUT.start(); return; }
+  startCareerJob(); toBench();
+  say(`${esc(G.job.client.name)}: \u201C${esc(G.job.story)}\u201D`, '', 20);   // the counter was not seen, and the story is the first clue
+}
 function showMenu() {
-  G.scene = 'menu'; W_ = null; G.job = null; G.tut = null; B.mode = 'bench'; G.station = null;
+  G.scene = 'menu'; W_ = null; G.job = null; G.tut = null; G.daily = false; G.result = null; B.mode = 'bench'; G.station = null;
   layout(); UI.hud(); syncGameplay(); hideHand(); $('bubble').classList.add('hidden');
   const col = $('menuCol'); col.classList.remove('hidden');
-  const started = save.stats.jobs > 0 || save.tutorial >= 2;
   col.innerHTML = `<div class="mtitle">${T("ESCAPEMENT")}</div><div class="mtag">${TXT.menuTag}</div>
-    <button class="btn blue" id="mPlay">${started ? TXT.cont : TXT.play}<span class="sub2">${started ? tr('dayN', { n: save.day }) : ''}</span></button>
+    <button class="btn blue" id="mPlay">${TXT.cont}<span class="sub2">${tr('dayN', { n: save.day })}</span></button>
     <button class="btn" id="mDaily">${TXT.daily}<span class="sub2">${save.daily.streak ? tr('streakDays', { n: save.daily.streak }) : ''}</span></button>
     <button class="btn" id="mEstate" ${save.tutorial < 2 ? 'disabled' : ''}>${T("Estate sale")}<span class="sub2">${rankOf(save.rep) < 1 ? T("Journeyman") : ''}</span></button>
     <div class="mrow"><button class="btn" id="mWall">${TXT.wall}<span class="sub2">${save.collection.length || ''}</span></button><button class="btn" id="mShop" ${save.tutorial < 2 ? 'disabled' : ''}>${TXT.shop}</button></div>
@@ -7314,7 +7354,7 @@ function showMenu() {
   $('mWall').onclick = () => { SFX.click(); showWall(); };
   $('mEstate').onclick = () => { SFX.click(); showEstate(); };
   $('mShop').onclick = () => { SFX.click(); showSupplier(); };
-  $('mPlay').onclick = () => { SFX.click(); col.classList.add('hidden'); if (save.tutorial < 2) TUT.start(); else showMorning(() => startCareerJob()); };
+  $('mPlay').onclick = () => { SFX.click(); col.classList.add('hidden'); if (save.tutorial < 2) TUT.start(); else showMorning(startCareerJob); };
   $('mDaily').onclick = () => { SFX.click(); col.classList.add('hidden'); startDaily(); };
   $('mHelp').onclick = () => { SFX.click(); showHelp(); };
   $('mSound').onclick = () => { setMuted(!save.muted); $('mSound').textContent = save.muted ? TXT.soundOff : TXT.soundOn; SFX.click(); };
@@ -7337,11 +7377,11 @@ function showStartOver() {   // the confirmation; Start over erases the career i
   $('soYes').onclick = () => { SFX.click(); restartWith(Object.assign(defaultSave(), { muted: save.muted, shake: save.shake })); };
   $('soNo').onclick = () => { SFX.click(); G.paused = false; pauseGame(); };
 }
-// Swap in a whole new save and open the menu as on boot: Start over, or a richer save that arrives with a late SDK.
+// Swap in a whole new save and open the shop as on boot: Start over, or a richer save that arrives with a late SDK.
 function restartWith(s) {
-  clearInput(); hideSheet(); G.paused = false; G.result = null; G.daily = false;
+  clearInput();
   adoptSave(s); if (!save.firstDate) save.firstDate = today(); writeSave(); applyMute();
-  showMenu();
+  openShop();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
@@ -7613,8 +7653,8 @@ async function boot() {
   addEventListener('pagehide', () => writeSave());
   addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('blur', () => clearInput());
-  if (QS.get('menu') !== null || !DEBUG) showMenu(); else showMenu();
-  requestAnimationFrame(() => loadingDone());
+  loadingDone();   // before the game opens in play: the portal hears the loading end first
+  if (QS.get('menu') !== null) showMenu(); else openShop();
   setTimeout(() => synthBank(), 60);
   setInterval(() => { if (!SFX.ok()) return; const sc = G.scene; if (synthDone) SFX.amb('clocks', sc === 'menu' ? 0.3 : sc === 'counter' ? 0.55 : 0.62, 2); SFX.amb('rain', sc === 'menu' ? 0.62 : sc === 'counter' ? 0.38 : 0.24, 2); }, 1000);
   if (DEBUG) installDebug();

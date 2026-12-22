@@ -113,6 +113,9 @@ button{font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transp
 #skipTut{display:none;border:1.5px solid var(--ink);border-radius:999px;padding:5px 12px;font:800 12px var(--sans);background:var(--washOchre),var(--ochreL);background-size:100% 100%;white-space:nowrap}
 body.tut #skipTut{display:inline-block}
 body.tut #rankPill,body.tut #platesChip{display:none}
+body.tutLite #caseBody .mrow.st{display:none}
+body.tutLite #tools .tool:not(.tutT){opacity:.35}
+body.tutLite #caseFoot .brow+.brow{display:none}
 body.hud1 #seasonLbl,body.hud1 #rankPill small{display:none}
 body.hud2 #logo{visibility:hidden}
 body.hud3 #rankPill{display:none}
@@ -451,6 +454,21 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border-radius:4px;border
 <div id="toast"></div>
 <div id="adBlock" class="hidden"></div>
 <script>
+// Canvas radii never go below 0: a shrinking animation or a small screen handed arc/ellipse/createRadialGradient a negative
+// radius, which throws IndexSizeError and drops the whole frame (Playgama error log, 2026-12). Every draw call in the game
+// goes through these, so a radius below 0 draws as 0.
+(function () {
+  const pos = v => (v < 0 ? 0 : v);
+  const C = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  for (const P of [C, window.Path2D && Path2D.prototype]) {
+    if (!P || P.__radii) continue; P.__radii = true;
+    const arc = P.arc, arcTo = P.arcTo, ell = P.ellipse;
+    if (arc) P.arc = function (x, y, r, a0, a1, ccw) { return arc.call(this, x, y, pos(r), a0, a1, !!ccw); };
+    if (arcTo) P.arcTo = function (x1, y1, x2, y2, r) { return arcTo.call(this, x1, y1, x2, y2, pos(r)); };
+    if (ell) P.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) { return ell.call(this, x, y, pos(rx), pos(ry), rot, a0, a1, !!ccw); };
+  }
+  if (C && C.createRadialGradient) { const rg = C.createRadialGradient; C.createRadialGradient = function (x0, y0, r0, x1, y1, r1) { return rg.call(this, x0, y0, pos(r0), x1, y1, pos(r1)); }; }
+})();
 'use strict';
 
 /* =====================================================================
@@ -5576,6 +5594,7 @@ function rigOf(p, sem) { return ART[rigKey(p.sp, sem || p.pose)]; }
 // pre-rendered layers per rig and scale
 const ANIM_CACHE = new Map();
 function animLayers(rk, s) {
+  if (!(s > 0)) throw new RangeError('animLayers: scale must be positive, got ' + s);
   const key = rk + '@' + s.toFixed(3), sp = rk.split('@')[0];
   if (ANIM_CACHE.has(key)) return ANIM_CACHE.get(key);
   if (ANIM_CACHE.size > 40) ANIM_CACHE.clear();
@@ -5813,6 +5832,9 @@ function renderFaceStatic(g, A, s, sp) {
 // live state per patient on the table
 function newPose() { return { t: 0, br: 0, flinch: 0, jerk: 0, cough: 0, mouth: 0, blink: 0, blinkT: 2, look: [0, 0], fear: 0, pain: 0, sleepy: 0, lift: 0, tremor: 0, nextObs: 3, drip: 0, x: 0, y: 0, sc: 1, rot: 0, alpha: 1 }; }
 function drawAnimal(g, p, X, Y, s, ps, opt = {}) {
+  // A window too small for the layout (e.g. 360x200) hands a zero or negative scale; nothing of the animal would show, and
+  // the hatching loops in renderPart step by a multiple of s, so they would never end. Draw nothing instead.
+  if (!(s > 0) || !(s * (opt.dpr || 1) > 0)) return;
   const rk = rigKey(p.sp, opt.pose || (opt.sleep ? 'sleep' : p.pose)), A = ART[rk], Ls = animLayers(rk, s * (opt.dpr || 1)), d = opt.dpr || 1;
   const T = p.truth ? p.truth.signs : {};
   const t = ps.t, tr = T.tremor && !opt.still ? Math.sin(t * 47) * 0.7 + Math.sin(t * 31) * 0.5 : 0;
@@ -8396,7 +8418,7 @@ function patHead(p) {
 function meters(p) {
   const hc = p.health < 35 ? ' lo' : '', sc = p.stress > 70 ? ' hi' : '';
   return '<div class="mrow">' + tr('health') + '<div class="meter health' + hc + '"><u style="width:' + Math.round(p.health) + '%"></u></div><b>' + Math.round(p.health) + '</b></div>' +
-    '<div class="mrow">' + tr('stress') + '<div class="meter stress' + sc + '"><u style="width:' + Math.round(p.stress) + '%"></u><s style="left:70%"></s></div><b>' + Math.round(p.stress) + '</b></div>';
+    '<div class="mrow st">' + tr('stress') + '<div class="meter stress' + sc + '"><u style="width:' + Math.round(p.stress) + '%"></u><s style="left:70%"></s></div><b>' + Math.round(p.stress) + '</b></div>';
 }
 function stillPossible(p) { const all = condsFor(p); return { n: all.filter(c => !condState(p, c).out && !(p.struck || []).includes(c)).length, of: all.length }; }
 function findList(p, newKey) {
@@ -8417,9 +8439,9 @@ function renderPanel(keepScroll, newKey) {
   else if (v === 'hub' || v === 'menu') { [b, f] = panelHub(); }
   else if (v === 'intake') { [b, f] = panelIntake(); }
   else if ((v === 'exam' || v === 'board') && p) {
-    const sp2 = stillPossible(p);
-    b = patHead(p) + meters(p) + '<div class="poss"><span>' + (sp2.n <= 1 ? T('One card left standing') : T('{n} of {m} still possible', { n: sp2.n, m: sp2.of })) + '</span><i>' + Array.from({ length: sp2.of }, (_, i) => '<b class="' + (i < sp2.n ? 'on' : '') + '"></b>').join('') + '</i></div>' +
-      '<span class="lbl">' + tr('findings') + ' (' + p.finds.length + ')</span>' + findList(p, newKey) + (p.finds.length < 2 ? '<div class="hintcard">' + ic('loupe') + '<span>' + T('Pick a tool on the roll, then use it on {n}. Watching is free; every touch costs stress.', { n: esc(p.name) }) + '</span></div>' : '');
+    const sp2 = stillPossible(p), lite = TUT.lite();
+    b = patHead(p) + meters(p) + (lite ? '' : '<div class="poss"><span>' + (sp2.n <= 1 ? T('One card left standing') : T('{n} of {m} still possible', { n: sp2.n, m: sp2.of })) + '</span><i>' + Array.from({ length: sp2.of }, (_, i) => '<b class="' + (i < sp2.n ? 'on' : '') + '"></b>').join('') + '</i></div>') +
+      '<span class="lbl">' + tr('findings') + ' (' + p.finds.length + ')</span>' + findList(p, newKey) + (p.finds.length < 2 && !lite ? '<div class="hintcard">' + ic('loupe') + '<span>' + T('Pick a tool on the roll, then use it on {n}. Watching is free; every touch costs stress.', { n: esc(p.name) }) + '</span></div>' : '');
     const left = consultsLeft();
     f = '<div class="brow"><button class="btn o" data-act="board">' + ic('board') + tr('board') + '</button></div>' +
       '<div class="brow"><button class="btn p sm" data-act="rest">' + ic('rest') + T('Rest') + ' <small>15 min</small></button>' +
@@ -8551,7 +8573,7 @@ function renderQueue() {
 const BD = { main: null, sec: null, pick: null, drag: null };
 function renderBoard() {
   const p = PAT; if (!p) return;
-  const conds = condsFor(p);
+  const conds = TUT.on && p.tut ? condsFor(p).filter(c => c === 'DEH') : condsFor(p);   // the first board: one card to drag, no reading
   let h = '<div id="boardHead"><div class="ttl s">' + tr('board') + '</div><div class="sp"></div><div class="slots">' +
     '<div class="slot' + (BD.main ? ' full' : '') + '" data-slot="main"><span>' + (BD.main ? esc(CONDS[BD.main].n) : tr('dropHere')) + '<small>' + tr('slotMain') + '</small></span></div>' +
     '<div class="slot' + (BD.sec ? ' full' : '') + '" data-slot="sec"><span>' + (BD.sec ? esc(CONDS[BD.sec].n) : tr('dropHere')) + '<small>' + tr('slotSec') + '</small></span></div></div></div>';
@@ -8577,7 +8599,8 @@ function renderBoard() {
   h += '</div></div>';
   $('board').innerHTML = h;
   let note = '';
-  if (!BD.main) note = T('Bold signs are hallmarks: if one tests absent, the card is out. Drag the card that fits into the slot.');
+  if (TUT.on && p.tut) note = '';   // the tutorial's hint line says what to do
+  else if (!BD.main) note = T('Bold signs are hallmarks: if one tests absent, the card is out. Drag the card that fits into the slot.');
   else if (ex.un.length) note = tr('unexplained', { n: ex.un.length }) + ' (' + ex.un.map(s => SIGNS[s] ? SIGNS[s].s : s).join(', ') + ')';
   else note = ex.of ? tr('allExplained') : T('No abnormal findings to explain yet.');
   $('boardFoot').innerHTML = '<div class="note">' + note + '</div><button class="btn p" data-act="boardBack">' + ic('back') + T('Exam') + '</button><button class="btn" data-act="confirmDx"' + (BD.main ? '' : ' disabled') + '>' + ic('check') + tr('confirm') + '</button>';
@@ -8909,7 +8932,7 @@ $('ovRoot').addEventListener('click', e => {
   if (k === 'sleep') { const go = () => goNight(); if (!G.dayAdUsed && midgameOk() && !TUT.on) Platform.ad('midgame', () => go()); else go(); }
   if (k === 'x2') { Platform.ad('rewarded', ok => { if (ok) { save.money += CL.log.donations; CL.log.donations *= 2; G.dayAdUsed = true; writeSave(); refreshHud(); const m = $('deMoney'); if (m) m.textContent = '+' + CL.log.donations; const x = $('x2Btn'); if (x) x.remove(); SFX.play('coins'); } else toast(tr('noAd')); }); }
   if (k === 'morning') { goMorning(); TUT.event('morning'); }
-  if (k === 'menu') { closeOv(); showMenu(); }
+  if (k === 'menu') { if (paused) backToPause(); else { closeOv(); showMenu(); } }   // the rooms opened from the pause go back to it
   if (k === 'mute') { setMuted(!save.muted); b.innerHTML = ic(save.muted ? 'soundOff' : 'soundOn'); }
   if (k === 'career') startCareer();
   if (k === 'daily') openDaily();
@@ -9007,15 +9030,15 @@ function restartWith(s) {
   if (paused) { paused = false; try { SK.duck(0, 10); } catch (e) { /* no audio */ } }
   MG = null; PAT = null; CL = null; G.test = null; G.fare = null; G.film = null; G.inset = null; G.read = null; G.busy = 0; G.lastProc = null; G.closeSure = false;
   adoptSave(s); writeSave(); applyMute();
-  if (!save.tutorial) startCareer(); else showMenu();
-  syncGameplay();
+  $('bubble').classList.remove('show'); SPEAK.who = null; SPEAK.t = 0;
+  startCareer(); syncGameplay();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
   if (!saveLoaded) return;   // boot has not read the save yet: it reads it from the SDK now
   Platform.gameplay = false;   // the SDK has not heard of the running session yet: syncGameplay() announces it
-  const stored = readSave();
-  if (stored && saveProgress(stored) > saveProgress(save)) restartWith(stored); else { if (CL) persist(); else writeSave(); syncGameplay(); }
+  const stored = readSave(), held = paused || document.hidden;
+  if (stored && saveProgress(stored) > saveProgress(save)) { restartWith(stored); if (held) pauseGame(); } else { if (CL) persist(); else writeSave(); syncGameplay(); }
 }
 function resumeGame() { if (!paused) return; paused = false; G.resetSure = false; closeOv(); try { SK.duck(0, 10); } catch (e) { /* no audio */ } lastFrameT = performance.now(); }
 function setMuted(m) { save.muted = !!m; writeSave(); applyMute(); }
@@ -9301,7 +9324,7 @@ function drawFarewell(t) {
 const TUT = {
   on: false, i: 0,
   steps: [
-    { txt: () => T('Poppy found a hedgehog. <b>Take the box</b>.'), el: '[data-act="admit"]', ok: (k, a) => k === 'act' && a === 'admit', done: (e, a) => e === 'act' && a === 'admit' },
+    { auto: 1.4, txt: () => T('Poppy found a hedgehog. <b>Take the box</b>.'), el: '[data-act="admit"]', ok: (k, a) => k === 'act' && a === 'admit', done: (e, a) => e === 'act' && a === 'admit' },
     { txt: () => tr('t1'), el: '.tool[data-tool="scale"]', ok: (k, a) => k === 'tool' && a === 'scale', done: (e, a) => e === 'find' && a === 'scale' },
     { txt: () => tr('t2'), el: () => G.tool === 'pinch' ? zonePos('scruff') : '.tool[data-tool="pinch"]', ok: (k, a) => (k === 'tool' && a === 'pinch') || (k === 'zone' && a === 'pinch:scruff'), done: (e, a) => e === 'find' && a === 'pinch' },
     { txt: () => tr('t3'), el: '[data-act="board"]', ok: (k, a) => k === 'act' && a === 'board', done: (e, a) => e === 'act' && a === 'board' },
@@ -9321,12 +9344,20 @@ const TUT = {
     { txt: () => tr('t11'), el: '.pin[data-site="garden"]', ok: (k, a) => (k === 'site' && a === 'garden') || (k === 'ov' && a === 'albumOk'), done: (e) => e === 'released' },
   ],
   start() { this.on = true; this.i = 0; document.body.classList.add('tut'); this.show(); },
-  halt() { if (!this.on) return; this.on = false; document.body.classList.remove('tut'); $('hint').classList.remove('show'); $('tutHand').classList.remove('show'); },
+  halt() { if (!this.on) return; this.on = false; document.body.classList.remove('tut', 'tutLite'); $('hint').classList.remove('show'); $('tutHand').classList.remove('show'); },
   cur() { return this.steps[this.i]; },
   allow(kind, a, b) { if (!this.on) return true; const s = this.cur(); return !!(s && s.ok(kind, a, b)); },
-  event(e, a, b) { if (!this.on) return; const s = this.cur(); if (s && s.done(e, a, b)) { this.i++; if (this.i >= this.steps.length) this.end(); else this.show(); } else this.place(); },
+  event(e, a, b) { if (!this.on) return; const s = this.cur(); if (s && s.done(e, a, b)) { this.i++; if (this.i >= this.steps.length) this.end(); else { this.show(); if (PAT && (G.view === 'exam' || G.view === 'board')) renderPanel(true); } } else this.place(); },
   onView() { if (this.on) setTimeout(() => this.place(), 30); },
-  show() { const s = this.cur(); const h = $('hint'); h.innerHTML = typeof s.txt === 'function' ? s.txt() : s.txt; h.classList.add('show'); this.place(); },
+  show() {
+    const s = this.cur(); const h = $('hint'); h.innerHTML = typeof s.txt === 'function' ? s.txt() : s.txt; h.classList.add('show'); this.place();
+    // the first seconds show by playing: a step marked auto presses its own button after a beat (Playgama: 19 % left
+    // between 30 and 60 s on a text-heavy start), the player still may press it first
+    if (s.auto) setTimeout(() => { if (this.on && this.cur() === s && !OV && !paused) { const el = document.querySelector(s.el); if (el && el.offsetParent !== null) el.click(); } }, s.auto * 1000);
+    document.body.classList.toggle('tutLite', this.lite());
+  },
+  // the first exam steps (scale, pinch, open the board) show only what they need: health and the findings
+  lite() { return this.on && this.i <= 3; },
   nudge() { const h = $('hint'); h.animate([{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(1.06)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 300 }); SFX.play('ui_deny'); },
   place() {
     const hand = $('tutHand');
@@ -9338,13 +9369,14 @@ const TUT = {
       // a target below the fold of the case file: scroll it up into view first
       const box = el.closest('#caseBody'); if (box) { const br = box.getBoundingClientRect(), er = el.getBoundingClientRect(), z = L.ui || 1;
         if (er.bottom > br.bottom - 6) box.scrollTop += (er.bottom - br.bottom + 14) / z; else if (er.top < br.top + 6) box.scrollTop -= (br.top - er.top + 14) / z; }
-      const r = el.getBoundingClientRect(); x = r.left + r.width * 0.5; y = r.top + r.height * 0.55; } }
+      const r = el.getBoundingClientRect(); x = r.left + r.width * 0.5; y = r.top + r.height * 0.55;
+      for (const o of document.querySelectorAll('.tutT')) if (o !== el) o.classList.remove('tutT'); el.classList.add('tutT'); } }
     else if (tg && tg.x != null) { const r = cv.getBoundingClientRect(); x = r.left + tg.x; y = r.top + tg.y; }
     if (x == null) { hand.classList.remove('show'); return; }
     const sz = 52 * L.ui; hand.style.left = (x - sz * 0.38) + 'px'; hand.style.top = (y - sz * 0.05) + 'px'; hand.classList.add('show');
     const stR = $('stage').getBoundingClientRect(); h.classList.toggle('top', G.view !== 'proc' && G.view !== 'board' && y > stR.top + stR.height * 0.62);
   },
-  end() { this.on = false; document.body.classList.remove('tut'); $('hint').classList.remove('show'); $('tutHand').classList.remove('show'); save.tutorial = true; writeSave(); toast(tr('tutDone'), 3); say('edie', T('That is the job. Take the next box: the worst first.'), 'proud'); },
+  end() { this.on = false; document.body.classList.remove('tut', 'tutLite'); $('hint').classList.remove('show'); $('tutHand').classList.remove('show'); save.tutorial = true; writeSave(); toast(tr('tutDone'), 3); say('edie', T('That is the job. Take the next box: the worst first.'), 'proud'); },
   skip() {
     if (!this.on) return; this.end();
     closeOv(); MG = null;
@@ -9505,8 +9537,8 @@ async function boot() {
   if (!save.first) { save.first = localDate(); writeSave(); }
   const q = new URLSearchParams(location.search);
   loadingDone();
-  if (!save.tutorial && !q.has('menu')) startCareer();
-  else showMenu();
+  // straight into the clinic (the tutorial on a first visit); ?menu opens the menu
+  if (q.has('menu')) showMenu(); else startCareer();
   cv.focus({ preventScroll: true });
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.WC = makeDebug();

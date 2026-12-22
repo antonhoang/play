@@ -162,7 +162,7 @@ button{font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transp
 </div>
 <div id="ui">
   <div id="scrTitle" class="screen hidden"><div class="zoom" id="titleBtns">
-    <button class="btn big red" id="tPlay">Play</button>
+    <button class="btn big red" id="tPlay">Continue</button>
     <div id="titleMore">
       <button class="btn small" id="tCal">Calendar</button>
       <button class="btn small mustard" id="tDaily">Face of the Day</button>
@@ -184,6 +184,7 @@ button{font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transp
       <button class="btn small" id="pShake">Screen shake: On</button>
       <button class="btn small" id="pHelp">How to play</button>
       <button class="btn small teal" id="pCal">Calendar</button>
+      <button class="btn small teal" id="pMenu">Menu</button>
       <button class="btn small" id="pStartOver">Start over</button>
     </div>
   </div></div>
@@ -296,6 +297,21 @@ button{font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transp
 // =====================================================================
 // 1. UTILS
 // =====================================================================
+// roundRect for browsers without it (Safari before 16, old Chrome; Playgama 2026-12: "roundRect is not a function"):
+// the same path drawn with arcTo; radii as a number or a list of 1-4 numbers, like the standard method
+(function () {
+  const add = (P) => { if (!P || P.roundRect) return; P.roundRect = function (x, y, w, h, r) {
+    let rs = Array.isArray(r) ? r.map(v => (typeof v === 'object' && v ? v.x || 0 : +v || 0)) : [+r || 0];
+    rs = rs.length === 1 ? [rs[0], rs[0], rs[0], rs[0]] : rs.length === 2 ? [rs[0], rs[1], rs[0], rs[1]] : rs.length === 3 ? [rs[0], rs[1], rs[2], rs[1]] : rs.slice(0, 4);
+    if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+    const k = Math.min(1, w / Math.max(1e-9, rs[0] + rs[1], rs[2] + rs[3]), h / Math.max(1e-9, rs[0] + rs[3], rs[1] + rs[2]));
+    const [tl, tr, br, bl] = rs.map(v => Math.max(0, v) * k);
+    this.moveTo(x + tl, y); this.arcTo(x + w, y, x + w, y + h, tr); this.arcTo(x + w, y + h, x, y + h, br);
+    this.arcTo(x, y + h, x, y, bl); this.arcTo(x, y, x + w, y, tl); this.closePath();
+  }; };
+  add(window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype);
+  add(window.Path2D && Path2D.prototype);
+})();
 const QS = new URLSearchParams(location.search);
 const DEBUG = /[?&#]debug\b/.test(location.search + location.hash);
 const NOSAVE = QS.has('nosave');
@@ -1625,8 +1641,7 @@ function dayQueue(vi, di, seedStr) {
 }
 function startDay(vi, di, o = {}) {
   stopFace();
-  day = { vi, di, i: 0, queue: o.queue || dayQueue(vi, di, o.seed), results: [], earned: 0, t: 0, daily: !!o.daily, free: !!o.free, rival: 0, double: !!save.doubleNext };
-  if (day.double) save.doubleNext = false;
+  day = { vi, di, i: 0, queue: o.queue || dayQueue(vi, di, o.seed), results: [], earned: 0, t: 0, daily: !!o.daily, free: !!o.free, rival: 0, double: save.doubleNext && !o.daily };   // the doubled tips stay in the save until the day is painted (endDay)
   if (!day.daily) grantTools();
   // venue gifts: the colours the venue needs arrive with it
   const gifts = { 1: ['blue', 'yellow'], 2: ['green', 'purple', 'orange'], 3: ['gold', 'magenta', 'teal'], 4: ['silver', 'navy', 'sky'], 5: ['brown', 'grey', 'lime'] }[vi];
@@ -1913,6 +1928,7 @@ function endDay() {
   const stars = d.results.reduce((a, r) => a + r.stars, 0), maxStars = d.results.length * 3;
   // the rival booth paints one face every ~55 s
   d.rival = Math.max(1, Math.round(d.t / 55 + (d.vi * 0.3)));
+  if (d.double) save.doubleNext = false;
   if (d.daily) { const k = localDate(); const prev = save.daily[k]; const sc = d.results[0] ? d.results[0].stars : 0; if (!prev || sc > prev.stars) save.daily[k] = { stars: sc, id: d.queue[0].design }; }
   else if (!d.free) {
     const key = d.vi + ':' + d.di, prev = save.days[key] || 0, st = Math.round(stars / maxStars * 3 * 100) / 100;
@@ -3913,10 +3929,19 @@ function refreshMuteIcon() {
 function showTitle() {
   stopFace(); day = null; paused = false;
   buildAttract();
-  $('tPlay').textContent = T(save.faces ? 'Continue' : 'Play');
   showScreen('scrTitle');
 }
 function playNext() { startDay(save.vi, Math.min(save.di, DAYS_PER_VENUE[save.vi] - 1)); }
+// Straight to a customer: the first day until the tutorial is over, the save's next day, then the Face of the Day, then the poorest day.
+function openGame() {
+  if (!save.tutorial) startDay(0, 0);
+  else if (!save.days[save.vi + ':' + save.di]) playNext();
+  else if (!save.daily[localDate()]) playDaily();
+  else {
+    const all = DAYS_PER_VENUE.flatMap((n, vi) => Array.from({ length: n }, (_, di) => [vi, di])), stars = ([vi, di]) => save.days[vi + ':' + di] || 0;
+    startDay(...all.reduce((a, b) => (stars(b) <= stars(a) ? b : a)));
+  }
+}
 // the title's sitter: a kid in a finished tiger face, looking about
 function buildAttract() {
   if (cur.attract) return;
@@ -4109,6 +4134,9 @@ function backFromStartOver() { const from = soFrom; soFrom = null; if (from === 
 // =====================================================================
 function clearInput() { ptr.down = false; ptr.justUp = true; ptr.onTray = null; }
 function canvasXY(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+// Bound by boot() right after the first resize(): the sound kit is a separate <script> between this one and boot(), and a
+// pointer that moved while it was parsing met a HUD with no tray yet (V.hud.tray undefined, Playgama 2026-12, 11 sessions).
+function bindInput() {
 cv.addEventListener('pointerdown', e => {
   Snd.init(); cv.focus();
   if (screen || paused || Platform.adBusy) return;
@@ -4154,6 +4182,7 @@ window.addEventListener('keydown', e => {
   if (KEY_TOOLS[e.code] && toolUnlocked(KEY_TOOLS[e.code])) { pickTool(KEY_TOOLS[e.code]); return; }
   if (e.code === 'Enter') pickTool('bell');
 });
+}
 function skipTutorial() {
   save.tutorial = true; writeSave();
   if (face) { face.tut = -1; face.guideCv = drawGuide(face.T, face.cust, face.help); face.paint.dirty = true; }
@@ -4196,13 +4225,13 @@ document.addEventListener('visibilitychange', () => {
 });
 function localizeStatic() {
   const set = (id, s) => { const el = $(id); if (el) el.textContent = T(s); };
-  set('tPlay', 'Play'); set('tCal', 'Calendar'); set('tDaily', 'Face of the Day'); set('tWall', 'Photo wall'); set('tBook', 'Design book');
-  set('pCap', 'Paused'); set('pResume', 'Resume'); set('pHelp', 'How to play'); set('pCal', 'Calendar'); set('pStartOver', 'Start over');
+  set('tPlay', 'Continue'); set('tCal', 'Calendar'); set('tDaily', 'Face of the Day'); set('tWall', 'Photo wall'); set('tBook', 'Design book');
+  set('pCap', 'Paused'); set('pResume', 'Resume'); set('pHelp', 'How to play'); set('pCal', 'Calendar'); set('pMenu', 'Menu'); set('pStartOver', 'Start over');
   $('bPause').setAttribute('aria-label', T('Menu')); $('bMute').setAttribute('aria-label', T('Sound'));
   $('bPause').innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14" stroke="#2a2430" stroke-width="2.6" stroke-linecap="round"/></svg>';
 }
 function bindUI() {
-  $('tPlay').onclick = () => { Snd.init(); Snd.play('click'); playNext(); };
+  $('tPlay').onclick = () => { Snd.init(); Snd.play('click'); openGame(); };
   $('tCal').onclick = () => { Snd.play('click'); showCal(); };
   $('tDaily').onclick = () => { Snd.play('click'); showDaily(); };
   $('tWall').onclick = () => { Snd.play('click'); showWall(); };
@@ -4214,13 +4243,14 @@ function bindUI() {
   $('pShake').onclick = () => { save.shake = !save.shake; writeSave(); refreshMuteIcon(); Snd.play('click'); };
   $('pHelp').onclick = () => { Snd.play('click'); showHelp(); };
   $('pCal').onclick = () => { Snd.play('click'); paused = false; stopFace(); day = null; showCal(); };
+  $('pMenu').onclick = () => { Snd.play('click'); showTitle(); };
   $('pStartOver').onclick = () => { Snd.play('click'); showStartOver(); };
 }
 // Swap in a whole new save and open the game as on boot: Start over, or a richer save that arrives with a late SDK.
 function restartWith(s) {
   clearInput(); paused = false; soFrom = null; stopFace(); day = null;
   adoptSave(s); writeSave(); applyMute();
-  if (!save.tutorial && !QS.has('menu')) startDay(0, 0); else showTitle();
+  openGame();
   syncGameplay();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
@@ -4232,6 +4262,7 @@ function onLateSdk() {
 }
 async function boot() {
   resize(); window.addEventListener('resize', resize);
+  bindInput();
   try { await initPlatform(); } catch (e) { Platform.sdk = null; }
   window.addEventListener('pagehide', () => writeSave());
   LANG = pickLang(QS.get('lang') || sdkLocale());
@@ -4241,7 +4272,7 @@ async function boot() {
   try { await Promise.race([Promise.all([document.fonts.load('30px "SI Sign"'), document.fonts.load('700 20px "SI Hand"'), document.fonts.load('600 16px "SI Sans"')]), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* fallback fonts */ }
   buildPencilKit();
   loadingDone();
-  if (!save.tutorial && !QS.has('menu')) startDay(0, 0); else showTitle();
+  if (QS.has('menu')) showTitle(); else openGame();
   cv.focus();
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.SI = {
@@ -4586,8 +4617,7 @@ es: {
 "The sand is running out. Ring the bell soon.": "Se acaba la arena. Toca la campana pronto.",
 "Light colours on dark skin: sponge white first and let it dry.": "Colores claros sobre piel oscura: primero blanco con la esponja y deja que se seque.",
 "Paused": "En pausa",
-"Resume": "Seguir",
-"Play": "Jugar"
+"Resume": "Seguir"
 },
 pt: {
 "Eyes shut, please!": "Feche os olhos, por favor!",
@@ -4849,8 +4879,7 @@ pt: {
 "The sand is running out. Ring the bell soon.": "A areia est\u00E1 acabando. Toque a campainha logo.",
 "Light colours on dark skin: sponge white first and let it dry.": "Cores claras em pele escura: primeiro branco com a esponja e deixe secar.",
 "Paused": "Pausado",
-"Resume": "Continuar",
-"Play": "Jogar"
+"Resume": "Continuar"
 },
 };
 </script>

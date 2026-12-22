@@ -136,9 +136,6 @@ button{font-family:var(--van-font);cursor:pointer;-webkit-tap-highlight-color:tr
 .panel h2{margin:0 0 12px;font:800 26px/1.1 var(--van-font);text-align:center}
 .col{display:flex;flex-direction:column;gap:10px;align-items:stretch}
 .row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
-/* title */
-#scrTitle{justify-content:flex-end;padding-bottom:calc(9vh + var(--sab))}
-#titleBox{display:flex;flex-direction:column;align-items:center;gap:12px}
 /* result: photo + receipt */
 #resWrap{display:flex;gap:18px;align-items:center;justify-content:center;max-width:100%}
 #resPhoto{background:#fff;padding:12px 12px 46px;border:2px solid var(--ink);box-shadow:0 6px 0 rgba(36,33,43,.55);transform:rotate(-2.5deg);position:relative}
@@ -219,7 +216,6 @@ button{font-family:var(--van-font);cursor:pointer;-webkit-tap-highlight-color:tr
   </div>
   <div id="coach" class="zoom hidden"><div class="box"><span class="tape"></span><span id="coachTxt"></span></div></div>
   <button class="btnbox zoom hidden" id="skipTut">Skip tutorial</button>
-  <div id="scrTitle" class="screen hidden"><div id="titleBox" class="zoom"><button class="btn hot big" id="btnPlay">Play</button><div class="row" id="titleExtra"></div></div></div>
   <div id="scrMap" class="screen hidden">
     <canvas id="mapCv"></canvas><div id="mapPins"></div>
     <div id="mapTop" class="zoom"><button class="btnbox" id="mapBack">Back</button><span class="tag" id="mapStars"></span><span class="row"><button class="btnbox" id="mapWall">Moved by us</button><button class="btnbox" id="mapDaily">Tricky Move</button></span></div>
@@ -474,7 +470,6 @@ const I18N = {
   "ad blocker on": "bloqueador activado",
   "Ready!": "\u00A1Listo!",
   "Tricky Move: the same job for everyone today. Par {p}.": "Mudanza dif\u00EDcil: el mismo trabajo para todos hoy. Par {p}.",
-  "Play": "Jugar",
   "Skip tutorial": "Saltar tutorial",
   "Paused": "En pausa",
   "Resume": "Seguir",
@@ -647,7 +642,6 @@ const I18N = {
   "ad blocker on": "bloqueador ativado",
   "Ready!": "Pronto!",
   "Tricky Move: the same job for everyone today. Par {p}.": "Mudan\u00E7a dif\u00EDcil: o mesmo servi\u00E7o para todos hoje. Par {p}.",
-  "Play": "Jogar",
   "Skip tutorial": "Pular tutorial",
   "Paused": "Pausado",
   "Resume": "Continuar",
@@ -5558,7 +5552,7 @@ function updateMovers(dt, t) {
   const fA = floorBelow(W, gA[0], gA[1] + 0.2, 0), fB = floorBelow(W, gB[0], gB[1] + 0.2, 0);
   const hA = gA[1] - fA, hB = gB[1] - fB;
   if (MV.bennyOn === 'B' && hA > hB + 0.3) MV.bennyOn = 'A'; else if (MV.bennyOn === 'A' && hB > hA + 0.3) MV.bennyOn = 'B';
-  const placing = J.state === 'placed' || J.state === 'done' || J.state === 'result' || TITLE.on;
+  const placing = J.state === 'placed' || J.state === 'done' || J.state === 'result';
   const ends = { A: gA, B: gB };
   const vert = Math.abs(gA[0] - gB[0]) < 0.35;
   const inLift = !!inZone(W, 'lift', C.x, C.y);
@@ -5648,7 +5642,7 @@ function updateMovers(dt, t) {
 }
 function drawMovers(g, t) {
   const J = JOB; if (!J || !J.C || !MV.who.benny) return;
-  if (J.state === 'intro' && J.idx === 0 && J.stateT < 0.05 && !TITLE.on) return;
+  if (J.state === 'intro' && J.idx === 0 && J.stateT < 0.05) return;
   // the mover further back is drawn first (Benny is bigger: behind)
   if (!MV.who.benny.hidden) drawMover(g, MV.who.benny, t);
   if (!MV.who.dot.hidden) drawMover(g, MV.who.dot, t);
@@ -6043,7 +6037,7 @@ function drawCat(g, cat, t) {
   g.restore();
 }
 // =====================================================================
-// 40. UI: HUD, the van's tool rack, the coach note, screens (title, map, photo + receipt, wall, pause, confirm)
+// 40. UI: HUD, the van's tool rack, the coach note, screens (map, photo + receipt, wall, pause, confirm)
 // =====================================================================
 let screen = null, paused = false, playing = false;
 const ICON = {
@@ -6071,7 +6065,7 @@ function showScreen(id) {
   syncGameplay();
 }
 function syncGameplay() {
-  const on = !!(JOB && !screen && !paused && !Platform.adBusy && !document.hidden && (JOB.state === 'carry' || JOB.state === 'intro' || JOB.state === 'placed') && !TITLE.on);
+  const on = !!(JOB && !screen && !paused && !Platform.adBusy && !document.hidden && (JOB.state === 'carry' || JOB.state === 'intro' || JOB.state === 'placed'));
   setGameplay(on);
 }
 // ---------- HUD ----------
@@ -6252,7 +6246,7 @@ function confirmBox(title, text, yes, no) {
 }
 // ---------- pause / settings ----------
 function pauseGame() {
-  if (!JOB || screen || TITLE.on) return;
+  if (!JOB || screen) return;
   paused = true; clearInput(); refreshPauseLabels(); showScreen('scrPause');
 }
 function resumeGame() { paused = false; showScreen(null); lastFrameT = performance.now(); }
@@ -6278,9 +6272,7 @@ function showStartOver() {
 function restartWith(s) {
   clearInput(); paused = false; coach(null);
   adoptSave(s); writeSave(); applyMute();
-  JOB = null; $('hud').classList.add('hidden');
-  if (!save.tutorial) startPlay('p1'); else showMap();
-  syncGameplay();
+  openGame();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
@@ -6489,7 +6481,7 @@ function bindInput() {
 let mapSel = null, mapCards = null;
 const BLD_ORDER = ['paris', 'canal', 'boat', 'light', 'tree', 'block'];
 function showMap() {
-  TITLE.on = false; JOB = null; coach(null); paused = false;
+  JOB = null; coach(null); paused = false;
   $('hud').classList.add('hidden');
   showScreen('scrMap');
   drawMapCanvas(); placePins();
@@ -6604,7 +6596,7 @@ function openCard(id) {
 }
 const CARD_OPTS = { third: false, insured: false };
 function bindMapUI() {
-  $('mapBack').onclick = () => { SFX.click(); showTitle(); };
+  $('mapBack').onclick = () => { SFX.click(); openGame(); };
   $('mcClose').onclick = () => { SFX.click(); $('mapCard').classList.add('hidden'); };
   $('mcGo').onclick = () => { SFX.click(); if (mapSel) startPlay(mapSel, { third: CARD_OPTS.third, insured: CARD_OPTS.insured }); };
   $('mapWall').onclick = () => { SFX.click(); showWall(); };
@@ -6680,10 +6672,15 @@ function startDaily() {
 // 50. LOOP + FLOW + BOOT + DEBUG
 // =====================================================================
 let lastFrameT = HAS_DOM ? performance.now() : 0, acc = 0, gameTime = 0;
-const TITLE = { on: false };
+// Straight into play: the next open job (the tutorial's for a newcomer), then today's Tricky Move, then the job with the fewest stamps.
+function openGame() {
+  const open = firstOpenJob(), stamps = j => { const s = save.jobs[j.id].stamps; return (s & 1) + (s >> 1 & 1) + (s >> 2 & 1); };
+  if (open) startPlay(open);
+  else if (!save.daily.done || save.daily.date !== localDate()) startDaily();
+  else startPlay(JOBS.reduce((a, b) => (stamps(b) <= stamps(a) ? b : a)).id);
+}
 function startPlay(id, opts) {
   opts = opts || {};
-  TITLE.on = false;
   startJob(id, opts);
   const J = JOB;
   resetMovers(); invalidateStatic(); skyCache = null;
@@ -6750,14 +6747,6 @@ function stepPeople(dt, t) {
 function updateCamera(dt) {
   const J = JOB; if (!J || !J.C) return;
   const C = J.C;
-  if (TITLE.on) {
-    // the title: the van with the logo, the movers by the sofa, the stoop; a slow drift
-    const v = J.W.art.find(a => a.t === 'van'), vx = v ? v.x + 2.6 : -8, vy = v ? (v.y || 0) + 1.5 : 1.5;
-    const portrait = VH > VW * 1.1;
-    cam.z = portrait ? VW / 7.4 : Math.min(VW / 12.5, VH / 6.0); cam.zSet = true;
-    cam.x = vx + (portrait ? 0.6 : 2.6) + Math.sin(gameTime * 0.15) * 0.15; cam.y = vy + (portrait ? 0.4 : 0.6);
-    return;
-  }
   if (J.state === 'intro' && J.idx === 0 && J.stateT < J.introLen) {
     const k = easeInOut(J.stateT / J.introLen);
     cam.tx = lerp(J.target.x, C.x + 1, k); cam.ty = lerp(J.target.y + 0.6, C.y + 0.6, k);
@@ -6794,7 +6783,7 @@ function stepFrame(dt) {
     gameTime += dt;
     if (JOB && JOB.state !== 'result') refreshHudThrottled(dt);
   }
-  if (JOB && (!frozen || TITLE.on)) { updateMovers(dt, gameTime); if (TITLE.on) gameTime += dt; }
+  if (JOB && !frozen) updateMovers(dt, gameTime);
 }
 let hudT = 0;
 function refreshHudThrottled(dt) { hudT += dt; if (hudT > 0.25) { hudT = 0; refreshRack(); } }
@@ -6840,14 +6829,13 @@ function photoBody(g, J, o, w, h, zx) {
 // ---------- boot ----------
 function localizeStatic() {
   const set = (sel, s) => { const el = document.querySelector(sel); if (el) el.textContent = s; };
-  set('#btnPlay', T('Play')); set('#skipTut', T('Skip tutorial')); set('#pTitle', T('Paused')); set('#pResume', T('Resume'));
+  set('#skipTut', T('Skip tutorial')); set('#pTitle', T('Paused')); set('#pResume', T('Resume'));
   set('#pRestart', T('Restart job')); set('#pMap', T('Map')); set('#pStartOver', T('Start over'));
   set('#resMap', T('Map')); set('#resRetry', T('Again')); set('#mapBack', T('Back')); set('#mapWall', T('Moved by us')); set('#mapDaily', T('Tricky Move'));
   set('#mcClose', T('Close')); set('#mcGo', T("Let's move!")); set('#wallBack', T('Back')); set('#wallTitle', T('Moved by us'));
   $('btnPause').setAttribute('aria-label', T('Pause')); $('btnMute').setAttribute('aria-label', T('Sound'));
 }
 function bindUI() {
-  $('btnPlay').onclick = () => { SFX.init(); SFX.click(); const id = firstOpenJob(); if (!save.tutorial || !id) { if (!save.tutorial) startPlay('p1'); else showMap(); } else startPlay(id); };
   $('btnMute').onclick = () => { SFX.init(); setMuted(!save.muted); SFX.click(); };
   $('btnPause').onclick = () => { SFX.click(); pauseGame(); };
   $('skipTut').onclick = () => { SFX.click(); skipTutorial(); };
@@ -6879,22 +6867,11 @@ async function boot() {
   try { document.fonts.ready.then(() => { invalidateStatic(); skyCache = null; }); } catch (e) { /* old browsers */ }
   const q = new URLSearchParams(location.search);
   if (DEBUG && q.get('job')) startPlay(q.get('job'), { noIntro: true });
-  else if (!save.tutorial && !/[?&]menu\b/.test(location.search)) startPlay('p1');
-  else showTitle();
+  else if (q.has('menu')) showMap();
+  else openGame();
   cv.focus();
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.PV = makeDebug();
-}
-function showTitle() {
-  TITLE.on = true;
-  startJob('p1', {}); resetMovers(); setupJobPeople(JOB); invalidateStatic();
-  JOB.state = 'intro'; JOB.introLen = 1e9;
-  // the sofa waits on the pavement by the van; the movers stand by it, gloves on show
-  JOB.C.x = JOB.b.start.x + 0.6; JOB.C.y = JOB.b.start.y + JOB.it.H / 2 + 0.01; JOB.titlePose = true;
-  SFX.bedsFor(JOB.def.b);
-  cam.x = -3.5; cam.y = 3.2; cam.z = cam.tz = baseZoom() * 0.9; cam.follow = false;
-  $('hud').classList.add('hidden');
-  showScreen('scrTitle');
 }
 // =====================================================================
 // 51. DEBUG (?debug): window.PV
@@ -6902,7 +6879,7 @@ function showTitle() {
 function makeDebug() {
   return {
     get JOB() { return JOB; }, get cam() { return cam; }, save, JOBS, SOLS, ITEM_DEFS, FX, MV,
-    startPlay, startJob, showMap, showTitle, showResult, skipTutorial, pauseGame, resumeGame, restartWith, onLateSdk, readSave, saveProgress, showStartOver,
+    startPlay, startJob, showMap, openGame, showResult, skipTutorial, pauseGame, resumeGame, restartWith, onLateSdk, readSave, saveProgress, showStartOver,
     grabItem, setPointer, releaseItem, undoMove, resetItem, useTool, showHint,
     sim(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { if (PV._bot) botStep(PV._bot, DT); jobStep(DT); stepFX(DT); stepPeople(DT, gameTime); updateMovers(DT, gameTime); updateCamera(DT); gameTime += DT; } FORCE_TILES = true; render(gameTime); FORCE_TILES = false; return JOB && { state: JOB.state, idx: JOB.idx, x: +JOB.C.x.toFixed(3), y: +JOB.C.y.toFixed(3), th: +(JOB.C.th / DEG).toFixed(1), piv: JOB.pivots, dmg: JOB.damage }; },
     bot(on) { if (on === false) { PV._bot = null; return; } JOB.tut = null; if (JOB.state === 'intro') JOB.state = 'carry'; PV._bot = makeBot(JOB); return true; },

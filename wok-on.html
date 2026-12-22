@@ -105,11 +105,6 @@ button{font-family:var(--font);cursor:pointer;-webkit-tap-highlight-color:transp
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
 .col{display:flex;flex-direction:column;gap:10px;align-items:stretch}
 
-/* the title: one big ticket under the painted sign */
-.titleBox{position:absolute;left:50%;bottom:calc(5vh + var(--sab));transform:translateX(-50%);align-items:center}
-#btnPlay{font-size:34px;min-height:72px;padding:12px 56px}
-@media (max-height:500px) and (min-aspect-ratio:13/10){.titleBox{left:auto;right:calc(4vw + var(--sar));transform:none;bottom:calc(4vh + var(--sab))}#btnPlay{font-size:26px;min-height:58px;padding:8px 34px}}
-#titleExtra{margin-top:10px}
 /* the route: lit signboards, one per market */
 .mapWrap{width:min(1180px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px}
 .mapTop{display:flex;align-items:center;gap:12px;justify-content:space-between}
@@ -214,7 +209,6 @@ button{font-family:var(--font);cursor:pointer;-webkit-tap-highlight-color:transp
     <button class="badge" id="btnPause" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="#1a1220"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="#1a1220"/></svg></button>
   </div>
   <button class="tk small ghost zoom hidden" id="skipTut">Skip tutorial</button>
-  <div id="scrTitle" class="screen hidden"><div class="zoom col titleBox"><button class="tk red big" id="btnPlay">Play</button><div class="row" id="titleExtra"></div></div></div>
   <div id="scrMap" class="screen dim hidden"><div class="mapWrap zoom">
     <div class="mapTop"><button class="tk ghost small" id="mapBack">Back</button><h2 id="mapTitle">The route</h2><span class="money" id="mapMoney">$0</span></div>
     <div class="mapList scroll" id="mapList"></div>
@@ -330,7 +324,6 @@ const I18N = {
     "Market Special": "Especial del mercado",
     "Secret ingredient: {i}": "Ingrediente secreto: {i}",
     "Night {n}": "Noche {n}",
-    "Play": "Jugar",
     "Recipe book": "Recetario",
     "Beat Ricky in {m} to travel here": "G\u00E1nale a Ricky en {m} para viajar aqu\u00ED",
     "Cook-off": "Duelo de cocina",
@@ -607,7 +600,6 @@ const I18N = {
     "Market Special": "Especial do mercado",
     "Secret ingredient: {i}": "Ingrediente secreto: {i}",
     "Night {n}": "Noite {n}",
-    "Play": "Jogar",
     "Recipe book": "Livro de receitas",
     "Beat Ricky in {m} to travel here": "Ven\u00E7a o Ricky em {m} para viajar at\u00E9 aqui",
     "Cook-off": "Duelo de cozinha",
@@ -4607,12 +4599,7 @@ function drawRival(g) {
   tag(T('You') + ' ' + N.served.length, L.portrait ? L.W * 0.75 : L.W * 0.82, L.portrait ? L.H * 0.17 : L.H * 0.15, '#9fe6a8');
 }
 // ---------- the scene ----------
-// ---------- the cook (seen from the street on the title and the covers) ----------
-// Mid-thirties, red bandana knotted at the back, sky-blue work shirt with the sleeves rolled up, a dark apron, a grin.
-// pose.toss 0..1 lifts and tilts the wok; pose.face 'grin' | 'focus' | 'wow'. Hands: the wok hand in a towel, the other
-// hangs with the hand behind the counter (G1.3).
-const CHEF = { skin: '#c68a5e', skin2: '#a86e46', hair: '#1c1412', shirt: '#6fb4e0', shirt2: '#4a8cbc', apron: '#2a2a3a', band: '#d8352a' };
-// a limb outline through joints with radii: smooth sides, round ends (arms of the cook on the title)
+// a limb outline through joints with radii: smooth sides, round ends (the customers' and Ricky's arms)
 function limbPath(g, pts, rad) {
   const n = pts.length, nrm = i => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
   const A = pts.map((p, i) => { const q = nrm(i); return [p[0] + q[0] * rad[i], p[1] + q[1] * rad[i]]; }), B = pts.map((p, i) => { const q = nrm(i); return [p[0] - q[0] * rad[i], p[1] - q[1] * rad[i]]; });
@@ -4622,152 +4609,6 @@ function limbPath(g, pts, rad) {
   const e = pts[n - 1], ea = Math.atan2(A[n - 1][1] - e[1], A[n - 1][0] - e[0]); g.arc(e[0], e[1], rad[n - 1], ea, ea - Math.PI, true);
   for (let i = n - 2; i >= 0; i--) { const m = [(B[i + 1][0] + B[i][0]) / 2, (B[i + 1][1] + B[i][1]) / 2]; i === n - 2 ? g.lineTo(m[0], m[1]) : g.quadraticCurveTo(B[i + 1][0], B[i + 1][1], m[0], m[1]); }
   g.lineTo(B[0][0], B[0][1]); const s0 = pts[0], sa = Math.atan2(B[0][1] - s0[1], B[0][0] - s0[0]); g.arc(s0[0], s0[1], rad[0], sa, sa - Math.PI, true); g.closePath();
-}
-function drawChef(g, x, base, s, pose = {}) {
-  const C = CHEF, ink = INK, lw = Math.max(1.5, 3 * s), toss = pose.toss || 0, t = pose.t || 0;
-  const hy = base - 250 * s + Math.sin(t * 2) * 2 * s - toss * 6 * s;      // head centre
-  g.save(); g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = ink; g.lineWidth = lw;
-  // torso: shirt with a collar, apron bib and straps
-  g.fillStyle = C.shirt;
-  g.beginPath(); g.moveTo(x - 92 * s, base + 4); g.quadraticCurveTo(x - 100 * s, hy + 92 * s, x - 46 * s, hy + 66 * s); g.lineTo(x + 46 * s, hy + 66 * s); g.quadraticCurveTo(x + 100 * s, hy + 92 * s, x + 92 * s, base + 4); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = C.shirt2; g.beginPath(); g.moveTo(x + 40 * s, hy + 70 * s); g.quadraticCurveTo(x + 96 * s, hy + 96 * s, x + 92 * s, base); g.lineTo(x + 50 * s, base); g.closePath(); g.fill();
-  g.fillStyle = '#f2ede2'; g.beginPath(); g.moveTo(x - 26 * s, hy + 64 * s); g.lineTo(x, hy + 92 * s); g.lineTo(x + 26 * s, hy + 64 * s); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = C.apron; g.beginPath(); g.moveTo(x - 50 * s, hy + 118 * s); g.lineTo(x + 50 * s, hy + 118 * s); g.lineTo(x + 62 * s, base + 4); g.lineTo(x - 62 * s, base + 4); g.closePath(); g.fill(); g.stroke();
-  g.strokeStyle = C.apron; g.lineWidth = 9 * s; g.beginPath(); g.moveTo(x - 44 * s, hy + 122 * s); g.lineTo(x - 30 * s, hy + 70 * s); g.moveTo(x + 44 * s, hy + 122 * s); g.lineTo(x + 30 * s, hy + 70 * s); g.stroke();
-  g.strokeStyle = ink; g.lineWidth = lw;
-  g.fillStyle = '#e8e2d2'; g.beginPath(); g.rect(x - 16 * s, hy + 140 * s, 32 * s, 20 * s); g.fill(); g.stroke();   // a towel tucked in
-  // neck and head
-  g.fillStyle = C.skin2; g.beginPath(); g.moveTo(x - 16 * s, hy + 34 * s); g.lineTo(x - 18 * s, hy + 70 * s); g.quadraticCurveTo(x, hy + 80 * s, x + 18 * s, hy + 70 * s); g.lineTo(x + 16 * s, hy + 34 * s); g.closePath(); g.fill(); g.stroke();
-  const look = { skin: C.skin, hair: C.hair, hairStyle: 'short', eyes: 'almond', brow: 1.25, nose: 'round', beard: true, jaw: 1.06, blink: 1.3, earring: false, glasses: false, cap: false };
-  const mood = pose.face === 'focus' ? 'order' : pose.face === 'wow' ? 'wow' : 'delight';
-  g.save(); g.translate(x, hy); g.scale(1.45, 1.45);
-  drawHead(g, { look, mood, state: 'chef', t }, 0, 0, s, t);
-  // the bandana over the hair, knotted behind with two tails
-  g.fillStyle = C.band; g.strokeStyle = ink; g.lineWidth = lw / 1.45;
-  g.beginPath(); g.moveTo(-35 * s, -8 * s); g.bezierCurveTo(-38 * s, -52 * s, 38 * s, -52 * s, 35 * s, -8 * s); g.quadraticCurveTo(0, -22 * s, -35 * s, -8 * s); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = '#ffffff'; for (let k = 0; k < 7; k++) { g.beginPath(); g.arc(-22 * s + k * 7.5 * s, -28 * s - Math.sin(k / 6 * Math.PI) * 8 * s, 1.6 * s, 0, TAU); g.fill(); }
-  g.fillStyle = shade(C.band, -0.15); g.beginPath(); g.moveTo(32 * s, -16 * s); g.quadraticCurveTo(52 * s, -10 * s + Math.sin(t * 6) * 3 * s, 58 * s, 6 * s); g.lineTo(48 * s, 8 * s); g.quadraticCurveTo(44 * s, -4 * s, 30 * s, -8 * s); g.closePath(); g.fill(); g.stroke();
-  g.restore();
-  // the wok in front of him at chest height, tilted by the toss, with the flame under it
-  const wx = x - 6 * s, wy = hy + 165 * s - toss * 34 * s, tilt = -0.08 - toss * 0.28, R = 92 * s;
-  g.save(); g.translate(wx, wy); g.rotate(tilt);
-  if (!pose.noFlame) { g.globalCompositeOperation = 'lighter'; const fl = 0.8 + 0.2 * vnoise(t * 8); for (let k = -4; k <= 4; k++) { const n = vnoise(t * 6.3 + k * 3.1), fx2 = k * R * 0.17 + (hash2(k + 9, 4) - 0.5) * R * 0.08, h2 = R * (0.45 + 0.5 * n * n) * fl * (1 + toss * 0.8) * (1 - Math.abs(k) * 0.06); drawTongue(g, fx2, R * 0.66, R * (0.26 + 0.08 * hash2(k + 9, 5)), h2, k * 0.11 + Math.sin(t * 8.7 + k * 2.1) * 0.06, t * (6 + hash2(k + 9, 6) * 3) + k * 0.77, 0.9); } g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
-  g.fillStyle = '#1d1c23'; g.beginPath(); g.moveTo(-R, 0); g.bezierCurveTo(-R * 0.9, R * 0.62, R * 0.9, R * 0.62, R, 0); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = 'rgba(255,150,60,0.35)'; g.beginPath(); g.moveTo(-R * 0.7, R * 0.3); g.bezierCurveTo(-R * 0.5, R * 0.5, R * 0.5, R * 0.5, R * 0.7, R * 0.3); g.lineTo(R * 0.6, R * 0.42); g.bezierCurveTo(R * 0.3, R * 0.56, -R * 0.3, R * 0.56, -R * 0.6, R * 0.42); g.closePath(); g.fill();
-  g.fillStyle = '#2a2a33'; g.beginPath(); g.ellipse(0, 0, R, R * 0.2, 0, 0, TAU); g.fill(); g.stroke();
-  g.strokeStyle = '#a8b0ba'; g.lineWidth = 3 * s; g.beginPath(); g.ellipse(0, 0, R, R * 0.2, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
-  if (pose.food !== false) { g.fillStyle = '#f2c860'; g.beginPath(); g.ellipse(0, R * 0.02, R * 0.7, R * 0.12, 0, 0, TAU); g.fill(); g.fillStyle = '#ffe9a8'; for (let k = 0; k < 18; k++) { g.beginPath(); g.ellipse((hash2(k, 1) - 0.5) * R * 1.2, (hash2(k, 2) - 0.5) * R * 0.16, 3 * s, 1.5 * s, hash2(k, 3) * 3, 0, TAU); g.fill(); } }
-  // the handle: a steel shank riveted under the rim, then a wooden grip toward his left hand
-  g.strokeStyle = ink; g.lineWidth = 15 * s; g.beginPath(); g.moveTo(-R + 4 * s, 2 * s); g.lineTo(-R - 30 * s, 16 * s); g.stroke(); g.strokeStyle = '#8a929e'; g.lineWidth = 9 * s; g.stroke();
-  g.strokeStyle = ink; g.lineWidth = 21 * s; g.beginPath(); g.moveTo(-R - 28 * s, 15 * s); g.lineTo(-R - 92 * s, 44 * s); g.stroke(); g.strokeStyle = '#8a5a32'; g.lineWidth = 15 * s; g.stroke();
-  g.strokeStyle = 'rgba(255,220,170,0.35)'; g.lineWidth = 3 * s; g.beginPath(); g.moveTo(-R - 32 * s, 12 * s); g.lineTo(-R - 88 * s, 38 * s); g.stroke();
-  g.restore();
-  // arms (hands rule G1.3): shirt sleeves rolled to the elbow, bare forearms tapering to the wrist; the wok hand is inside a
-  // kitchen towel wound round the grip (the same towel as on the stall's wok), the other arm hangs with the hand behind
-  // the counter. Bones of 84 (scaled): hanging, the wrist reaches the hip.
-  const Lb = 84 * s;
-  const arm = (sx, sy, ex, ey, side) => {
-    // two-bone reach, the elbow bent out to his side
-    const D = Math.max(1, Math.hypot(ex - sx, ey - sy)), ux = (ex - sx) / D, uy = (ey - sy) / D, d = Math.min(D, Lb * 1.98), hb = Math.sqrt(Math.max(0, Lb * Lb - d * d / 4));
-    let nx = -uy, ny = ux; if (nx * side < 0) { nx = -nx; ny = -ny; }
-    const tx = sx + ux * d, ty = sy + uy * d, mx = (sx + tx) / 2 + nx * hb, my = (sy + ty) / 2 + ny * hb, fa = Math.atan2(ty - my, tx - mx);
-    const fg = g.createLinearGradient(mx, my - 16 * s, mx, my + 16 * s); fg.addColorStop(0, shade(C.skin, 0.18)); fg.addColorStop(0.6, C.skin); fg.addColorStop(1, C.skin2);
-    // forearm: the muscle swell below the elbow, narrowing into the wrist
-    g.fillStyle = fg; limbPath(g, [[mx, my], [lerp(mx, tx, 0.32) - Math.sin(fa) * 2 * s * side, lerp(my, ty, 0.32) + Math.cos(fa) * 2 * s * side], [lerp(mx, tx, 0.7), lerp(my, ty, 0.7)], [tx, ty]], [14.5 * s, 15.5 * s, 12 * s, 10 * s]); g.fill(); g.strokeStyle = ink; g.lineWidth = lw; g.stroke();
-    g.strokeStyle = 'rgba(110,60,34,0.45)'; g.lineWidth = 2 * s; g.beginPath(); g.moveTo(lerp(mx, tx, 0.22), lerp(my, ty, 0.22) + 6 * s); g.quadraticCurveTo(lerp(mx, tx, 0.5), lerp(my, ty, 0.5) + 9 * s, lerp(mx, tx, 0.8), lerp(my, ty, 0.8) + 4 * s); g.stroke();
-    g.fillStyle = C.shirt; limbPath(g, [[sx, sy], [lerp(sx, mx, 0.5), lerp(sy, my, 0.5)], [mx, my]], [21 * s, 19 * s, 17 * s]); g.fill(); g.strokeStyle = ink; g.lineWidth = lw; g.stroke();
-    g.strokeStyle = C.shirt2; g.lineWidth = 2.2 * s; g.beginPath(); g.moveTo(lerp(sx, mx, 0.45) - 8 * s, lerp(sy, my, 0.45)); g.quadraticCurveTo(lerp(sx, mx, 0.5), lerp(sy, my, 0.5) + 6 * s, lerp(sx, mx, 0.55) + 9 * s, lerp(sy, my, 0.55) - 2 * s); g.stroke();
-    g.save(); g.translate(mx, my); g.rotate(fa);   // the rolled cuff over the elbow
-    g.fillStyle = '#e4f0f8'; g.strokeStyle = ink; g.lineWidth = lw; g.beginPath(); g.moveTo(-6 * s, -19 * s); g.quadraticCurveTo(6 * s, -20 * s, 8 * s, -15 * s); g.quadraticCurveTo(11 * s, 0, 8 * s, 15 * s); g.quadraticCurveTo(-4 * s, 20 * s, -7 * s, 18 * s); g.quadraticCurveTo(-11 * s, 0, -6 * s, -19 * s); g.closePath(); g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(60,110,160,0.55)'; g.lineWidth = 1.6 * s; g.beginPath(); g.moveTo(1 * s, -19 * s); g.quadraticCurveTo(4 * s, 0, 1 * s, 18 * s); g.stroke(); g.restore();
-    return { mx, my, tx, ty, fa };
-  };
-  // the wok hand: the grip point in screen space, then the towel round hand and wood
-  const gp = (u, v) => [wx + Math.cos(tilt) * u - Math.sin(tilt) * v, wy + Math.sin(tilt) * u + Math.cos(tilt) * v];
-  const [gx, gy] = gp(-R - 66 * s, 34 * s), [gx2, gy2] = gp(-R - 92 * s, 46 * s);
-  arm(x - 86 * s, hy + 92 * s, gx2 + 4 * s, gy2 + 2 * s, -1);
-  drawChefTowel(g, gx, gy, Math.atan2(gy2 - gy, gx2 - gx), s, ink, lw, t, toss);
-  // the other arm hangs loose at his side, the hand below the counter top (the counter is drawn over it)
-  arm(x + 86 * s, hy + 92 * s, x + 102 * s, base + 4 * s - toss * 4 * s, 1);
-  g.restore();
-  return { wx, wy, R, tilt };
-}
-// the kitchen towel wound round the wok grip and the hand on it (title cook): a soft bundle along the grip with the
-// turns' edges, a blue stripe, and the loose end hanging down and swinging with the toss
-function drawChefTowel(g, x, y, ang, s, ink, lw, t, toss) {
-  const cloth = '#efe8d8', shadeC = '#a99f8a', stripe = '#3f7fbf';
-  // the loose end first (it hangs behind the wrap)
-  const sw = Math.sin(t * 3.1) * 4 * s + toss * 10 * s;
-  g.fillStyle = mixHex(cloth, shadeC, 0.3); g.strokeStyle = ink; g.lineWidth = lw;
-  g.beginPath(); g.moveTo(x - 14 * s, y + 8 * s); g.bezierCurveTo(x - 20 * s + sw * 0.3, y + 34 * s, x - 14 * s + sw, y + 52 * s, x - 6 * s + sw, y + 66 * s); g.lineTo(x + 14 * s + sw, y + 62 * s); g.bezierCurveTo(x + 8 * s + sw * 0.6, y + 46 * s, x + 10 * s, y + 28 * s, x + 12 * s, y + 10 * s); g.closePath(); g.fill(); g.stroke();
-  g.strokeStyle = stripe; g.lineWidth = 3.5 * s; g.beginPath(); g.moveTo(x - 10 * s + sw * 0.9, y + 52 * s); g.lineTo(x + 10 * s + sw * 0.85, y + 49 * s); g.moveTo(x - 9 * s + sw * 0.95, y + 58 * s); g.lineTo(x + 12 * s + sw * 0.9, y + 55 * s); g.stroke();
-  g.strokeStyle = ink; g.lineWidth = lw * 0.7; g.beginPath(); for (let q = 0; q < 5; q++) { const fx = lerp(x - 6 * s + sw, x + 14 * s + sw, q / 4), fy = lerp(y + 66 * s, y + 62 * s, q / 4); g.moveTo(fx, fy); g.lineTo(fx + 1 * s, fy + 5 * s); } g.stroke();
-  // the wrap: a fat soft cylinder along the grip, lit from the flame below, its turns slanting across
-  g.save(); g.translate(x, y); g.rotate(ang);
-  const hw = 21 * s, hl = 34 * s;
-  const body = () => { g.beginPath(); g.moveTo(-hl, -hw * 0.86); g.bezierCurveTo(-hl * 0.3, -hw * 1.08, hl * 0.4, -hw * 1.04, hl, -hw * 0.84); g.quadraticCurveTo(hl + 9 * s, 0, hl, hw * 0.88); g.bezierCurveTo(hl * 0.4, hw * 1.08, -hl * 0.3, hw * 1.1, -hl, hw * 0.9); g.quadraticCurveTo(-hl - 9 * s, 0, -hl, -hw * 0.86); g.closePath(); };
-  const gr = g.createLinearGradient(0, -hw, 0, hw); gr.addColorStop(0, '#fbf7ee'); gr.addColorStop(0.5, cloth); gr.addColorStop(1, mixHex(shadeC, '#ffb070', 0.25 + 0.2 * toss));
-  g.fillStyle = gr; body(); g.fill();
-  g.save(); body(); g.clip();
-  for (let k = 0; k < 4; k++) {
-    const u = -hl + (k + 0.7) * (hl * 2 / 4.2);
-    g.strokeStyle = rgba(shadeC, 0.8); g.lineWidth = 5 * s; g.beginPath(); g.moveTo(u + 6 * s, -hw * 1.1); g.quadraticCurveTo(u - 8 * s, 0, u + 4 * s, hw * 1.1); g.stroke();
-    g.strokeStyle = ink; g.lineWidth = lw * 0.7; g.beginPath(); g.moveTo(u + 3 * s, -hw * 1.1); g.quadraticCurveTo(u - 11 * s, 0, u + 1 * s, hw * 1.1); g.stroke();
-    if (k === 2) { g.strokeStyle = stripe; g.lineWidth = 4 * s; g.beginPath(); g.moveTo(u + 13 * s, -hw * 1.1); g.quadraticCurveTo(u, 0, u + 11 * s, hw * 1.1); g.stroke(); }
-  }
-  g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.ellipse(-4 * s, -hw * 0.55, hl * 0.7, 3 * s, 0, 0, TAU); g.fill();
-  g.restore();
-  g.strokeStyle = ink; g.lineWidth = lw; body(); g.stroke();
-  g.restore();
-}
-// the title scene: the stall from the street, the cook tossing, the market behind
-const titleFood = [];
-let titleT = 0;
-function renderTitle(g) {
-  const W = L.W, H = L.H;
-  g.drawImage(layerBg, 0, 0, W, H);
-  drawSigns(g); drawWalkers(g);
-  titleT += 1 / 60;
-  const cyc = titleT % 2.6, toss = cyc < 0.35 ? smooth(cyc / 0.35) : cyc < 0.7 ? 1 - smooth((cyc - 0.35) / 0.35) : 0;
-  const s = L.portrait ? Math.min(W / 400, H / 820) * 1.12 : Math.min(W / 1280, H / 720) * (H < 500 ? 1.1 : 1.22), base = L.portrait ? H * 0.74 : H * (H < 500 ? 0.86 : 0.8), x = W / 2;
-  // our stall from the street: posts, a red awning, warm light inside
-  const sw = Math.min(W * 0.92, 900 * s * 1.25), sx = x - sw / 2, top = base - 420 * s;
-  const glow = g.createRadialGradient(x, base - 160 * s, 10, x, base - 160 * s, sw * 0.7); glow.addColorStop(0, 'rgba(255,190,110,0.55)'); glow.addColorStop(1, 'rgba(255,150,80,0)');
-  g.fillStyle = '#3a2420'; g.fillRect(sx, top, sw, base - top);
-  g.fillStyle = 'rgba(0,0,0,0.18)'; for (let k = 0; k < 14; k++) g.fillRect(sx + k * sw / 14, top, 2, base - top);
-  g.fillStyle = glow; g.fillRect(sx, top, sw, base - top);
-  // a shelf of jars and bottles on the left, a chalk menu on the right, ladles and a spare wok on hooks
-  const shY = top + 150 * s; g.fillStyle = '#6a4424'; g.fillRect(sx + 20 * s, shY, sw * 0.28, 10 * s); g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(sx + 20 * s, shY, sw * 0.28, 10 * s);
-  ['soy', 'fishsauce', 'oil', 'sambal', 'oystersauce', 'ricewine'].forEach((id, k) => { g.save(); g.translate(sx + 50 * s + k * sw * 0.045, shY - 28 * s); drawBottle(g, id, 58 * s); g.restore(); });
-  const mbx = sx + sw * 0.7, mby = top + 70 * s, mbw = sw * 0.26, mbh = 190 * s;
-  g.fillStyle = '#6a4424'; g.fillRect(mbx - 8, mby - 8, mbw + 16, mbh + 16); g.fillStyle = '#22302a'; g.fillRect(mbx, mby, mbw, mbh); g.strokeStyle = INK; g.strokeRect(mbx - 8, mby - 8, mbw + 16, mbh + 16);
-  ['khaoPad', 'padThai', 'kraPao'].forEach((rid, k) => { const yy = mby + 14 * s + k * 58 * s; g.drawImage(dishIcon(rid, 26), mbx + 8 * s, yy, 52 * s, 52 * s); g.fillStyle = '#f4f0e6'; g.font = '700 ' + Math.round(17 * s) + 'px ' + getFont('font'); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(T(RECIPES[rid].name), mbx + 66 * s, yy + 22 * s, mbw - 76 * s); g.fillStyle = '#ffd24a'; g.fillText('$' + RECIPES[rid].price, mbx + 66 * s, yy + 42 * s); });
-  for (let k = 0; k < 4; k++) { const hx = sx + sw * 0.36 + k * 34 * s; g.strokeStyle = '#8a929e'; g.lineWidth = 5 * s; g.beginPath(); g.moveTo(hx, top + 60 * s); g.lineTo(hx, top + 130 * s); g.stroke(); g.fillStyle = '#9aa3ae'; g.beginPath(); g.ellipse(hx, top + 136 * s, 9 * s, 6 * s, 0, 0, TAU); g.fill(); }
-  for (let k = 0; k < 3; k++) { const stx = x + (k - 1) * 60 * s + Math.sin(titleT + k) * 10 * s, sty = top + 200 * s - ((titleT * 30 * s + k * 50 * s) % (160 * s)); g.globalAlpha = 0.25; g.drawImage(spr.steam, stx - 40 * s, sty - 40 * s, 80 * s, 80 * s); g.globalAlpha = 1; }
-  for (let k = 0; k < 5; k++) { const jx = sx + sw * (0.12 + k * 0.19); g.drawImage(spr.glow, jx - 20 * s, top + 70 * s, 40 * s, 40 * s); g.fillStyle = '#fff1c8'; g.beginPath(); g.arc(jx, top + 90 * s, 5 * s, 0, TAU); g.fill(); }
-  const n = 9; for (let k = 0; k < n; k++) { const x0 = sx + k * sw / n, x1 = sx + (k + 1) * sw / n; g.fillStyle = k % 2 ? '#d4302a' : '#f4ead6'; g.beginPath(); g.moveTo(x0, top - 40 * s); g.lineTo(x1, top - 40 * s); g.lineTo(x1, top + 18 * s); g.quadraticCurveTo((x0 + x1) / 2, top + 40 * s, x0, top + 18 * s); g.closePath(); g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); }
-  for (const px of [sx, sx + sw - 16 * s]) { g.fillStyle = '#b8302a'; g.fillRect(px, top - 40 * s, 16 * s, base - top + 40 * s); g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(px, top - 40 * s, 16 * s, base - top + 40 * s); }
-  const P0 = drawChef(g, x, base, s, { toss, t: titleT, face: toss > 0.2 ? 'wow' : 'grin' });
-  // the food arc: grains launched from the wok on each toss
-  if (cyc < 0.02 && !renderTitle.fired) { renderTitle.fired = true; for (let k = 0; k < 70; k++) titleFood.push({ x: P0.wx + (Math.random() - 0.2) * P0.R * 0.6, y: P0.wy - P0.R * 0.1, vx: (-0.5 + Math.random() * 0.9) * 220 * s, vy: -(600 + Math.random() * 260) * s, k: Math.random() < 0.08 ? 'prawn' : Math.random() < 0.15 ? 'egg' : Math.random() < 0.12 ? 'scallion' : 'rice', r: Math.random() * 6 }); }
-  if (cyc > 0.5) renderTitle.fired = false;
-  for (let q = titleFood.length - 1; q >= 0; q--) {
-    const f = titleFood[q]; f.vy += 1500 * s / 60; f.x += f.vx / 60; f.y += f.vy / 60; f.r += 0.2;
-    if (f.y > P0.wy && f.vy > 0) { titleFood.splice(q, 1); continue; }
-    g.save(); g.translate(f.x, f.y); g.rotate(f.r);
-    if (f.k === 'prawn') paintPiece(g, 'prawn', ING.prawn.done, 14 * s, 1, 2 * s);
-    else if (f.k === 'egg') { g.fillStyle = '#ffe07a'; g.strokeStyle = INK; g.lineWidth = 1.5 * s; g.beginPath(); g.ellipse(0, 0, 7 * s, 5 * s, 0, 0, TAU); g.fill(); g.stroke(); }
-    else if (f.k === 'scallion') paintBit(g, ING.scallion, ING.scallion.done, 5 * s);
-    else { g.fillStyle = '#f6dca0'; g.strokeStyle = 'rgba(60,30,10,0.6)'; g.lineWidth = 1; g.beginPath(); g.ellipse(0, 0, 5 * s, 2.4 * s, 0, 0, TAU); g.fill(); g.stroke(); }
-    g.restore();
-  }
-  if (toss > 0.3) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = toss * 0.6; g.drawImage(spr.flameMid, P0.wx + P0.R * 0.2, P0.wy - P0.R * 1.4, P0.R * 0.9, P0.R * 1.4); g.drawImage(spr.glow, P0.wx - P0.R, P0.wy - P0.R * 1.6, P0.R * 2.4, P0.R * 2.4); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
-  // the counter front: a painted steel panel with the menu chalked on a small board
-  g.fillStyle = '#8a929e'; g.fillRect(sx - 10 * s, base - 8 * s, sw + 20 * s, 18 * s); g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(sx - 10 * s, base - 8 * s, sw + 20 * s, 18 * s);
-  const pg = g.createLinearGradient(0, base, 0, H); pg.addColorStop(0, '#c8302a'); pg.addColorStop(1, '#8a1c18');
-  g.fillStyle = pg; g.fillRect(sx - 10 * s, base + 10 * s, sw + 20 * s, H - base); g.strokeRect(sx - 10 * s, base + 10 * s, sw + 20 * s, H - base);
-  g.fillStyle = 'rgba(255,255,255,0.08)'; for (let k = 0; k < 6; k++) g.fillRect(sx + k * sw / 6, base + 10 * s, 3, H - base);
-  drawHUD(g);
 }
 function drawSigns(g) {
   if (night && night.power < 1) return;
@@ -4782,7 +4623,6 @@ function render() {
   g.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   // camera kick
   if (shakeT > 0 && save.shake) { camX = (Math.random() - 0.5) * shakeA; camY = (Math.random() - 0.5) * shakeA; } else { camX = camY = 0; }
-  if (mode === 'title') { renderTitle(g); return; }
   g.drawImage(layerBg, 0, 0, W, H);
   drawSigns(g);
   drawWalkers(g);
@@ -4904,7 +4744,6 @@ function drawHUD(g) {
   drawCoins(g, 0);
   drawCoach(g);
   if (coach.hand) { let hp = coach.hand; if (typeof hp[0] === 'string') { const it = itemsLayout().find(q => q.id === hp[0]); hp = it ? [it.x, it.y - it.r * 0.1, 'tap'] : null; } if (hp) drawPointer(g, hp[0], hp[1], hp[2] || 'tap'); }
-  if (mode === 'title') drawTitle(g);
 }
 function drawBanner(g) {
   const N = night, u = N.banner;
@@ -4919,35 +4758,17 @@ function drawBanner(g) {
   g.lineWidth = 5; g.strokeStyle = INK; g.strokeText(sub, L.W / 2, by + h * 0.5, L.W * 0.9); g.fillStyle = '#fff6e0'; g.fillText(sub, L.W / 2, by + h * 0.5, L.W * 0.9);
   g.globalAlpha = 1;
 }
-function drawTitle(g) {
-  const img = brushText('WOK ON!', Math.round(clamp(L.portrait ? L.W * 0.21 : Math.min(L.W * 0.13, L.H * 0.17), 50, 190)), { fill: ['#fffbe8', '#ffd24a', '#ff6a1e', '#e2311e'], glow: '#ff3fa4' });
-  const w = Math.min(img.width, L.W * 0.86), h = img.height * w / img.width, bob = Math.sin(timeNow * 1.4) * 4;
-  // the sign hangs from two chains over the stall
-  const x = L.W / 2 - w / 2, y = (L.portrait ? L.H * 0.06 : L.H * 0.04) + bob;
-  g.strokeStyle = 'rgba(20,14,24,0.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + w * 0.2, 0); g.lineTo(x + w * 0.22, y + h * 0.3); g.moveTo(x + w * 0.8, 0); g.lineTo(x + w * 0.78, y + h * 0.3); g.stroke();
-  g.drawImage(img, x, y, w, h);
-}
 // ---------- DOM screens ----------
 function showScreen(id) {
   screen = id;
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id);
-  $('hud').classList.toggle('hidden', !!id && id !== 'scrTitle');
+  $('hud').classList.toggle('hidden', !!id);
   $('skipTut').classList.toggle('hidden', !tut || !!id);
   syncGameplay();
 }
 const icon = (cnv, size) => { const c = cnv.cloneNode ? cnv : cnv; const im = document.createElement('img'); im.src = cnv.toDataURL(); im.width = size; im.height = size; im.alt = ''; return im.outerHTML; };
 const iconURL = cnv => cnv.__url || (cnv.__url = cnv.toDataURL());
 function lanternsHTML(n, max = 3) { let s = ''; for (let k = 0; k < max; k++) s += '<i class="lan' + (k < n ? ' on' : '') + '"></i>'; return s; }
-function showTitle() {
-  mode = 'title'; night = null; dish = null; customers.length = 0; resetSim(1); attract();
-  $('btnPlay').textContent = save.tutorial ? T('Play') : T('Play');
-  const extra = $('titleExtra'); extra.innerHTML = '';
-  if (save.tutorial) {
-    const b1 = document.createElement('button'); b1.className = 'tk ghost small'; b1.textContent = T('Recipe book'); b1.onclick = () => { click(); showBook(); }; extra.appendChild(b1);
-    if (dailyOpen()) { const b2 = document.createElement('button'); b2.className = 'tk ghost small'; b2.textContent = T('Market Special'); b2.onclick = () => { click(); showDailyCard(); }; extra.appendChild(b2); }
-  }
-  showScreen('scrTitle');
-}
 function dailyOpen() { return (save.nights['bkk-3'] || 0) > 0; }
 // the route: six markets as lit signboards, each with its six nights
 function showMap() {
@@ -5106,12 +4927,10 @@ function upIcon(id, size) {
 // pause and start over (in-game confirmation; settings survive)
 function pauseGame() { if (screen || mode !== 'night') return; paused = true; refreshMuteIcons(); showScreen('scrPause'); SFX.pause(true); }
 function resumeGame() { paused = false; SFX.pause(false); showScreen(null); lastFrameT = performance.now(); }
-let soFrom = null;
 function showStartOver() {
-  soFrom = screen;
   $('soPanel').innerHTML = '<h2>' + esc(T('Start over?')) + '</h2><p>' + esc(T('Your markets, lanterns, money, upgrades, recipe book and tricks will be erased, and the first night starts again. Sound and screen shake stay. This cannot be undone.')) + '</p><div class="row"><button class="tk red" id="soYes">' + esc(T('Yes, start over')) + '</button><button class="tk ghost" id="soNo">' + esc(T('Cancel')) + '</button></div>';
   $('soYes').onclick = () => { click(); const keep = { muted: save.muted, shake: save.shake }; restartWith(Object.assign(defaultSave(), keep)); toast(T('Progress erased.')); };
-  $('soNo').onclick = () => { click(); if (soFrom === 'scrPause') showScreen('scrPause'); else showTitle(); };
+  $('soNo').onclick = () => { click(); showScreen('scrPause'); };
   showScreen('scrStartOver');
 }
 function click() { SFX.init(); SFX.play('ui_click', {}); }
@@ -5214,7 +5033,7 @@ function useItem(id, fromPlayer) {
 // =====================================================================
 // 13. LOOP, FLOW, TUTORIAL, BOOT, DEBUG
 // =====================================================================
-let lastFrameT = performance.now(), acc = 0, paused = false, screen = null, mode = 'title';
+let lastFrameT = performance.now(), acc = 0, paused = false, screen = null, mode = 'map';
 let tut = null;          // the first dish, guided: { step, allow, t, tosses }
 let tutLearn = null;     // the one new thing tonight (a coach line until it has been used)
 let autoPlateT = -1;
@@ -5379,8 +5198,22 @@ function showLearn(k) {
   if (!e[1]) tutLearn = null;
 }
 function tutLearnDone() { tutLearn = null; coach.ttl = Math.min(coach.ttl || 1.5, 1.5); if (!coach.ttl) coach.ttl = 1.2; }
-// ---------- the attract scene behind the title and the route ----------
-function attract() { resetSim(2); wok.oil = 0.6; wok.heat = 0.6; customers.length = 0; dish = null; chop = null; coach.text = ''; coach.hand = null; }
+// ---------- the opening: the game opens at the wok ----------
+// A new player gets the guided first night, a returning one the next night to win, a champion today's Market Special and,
+// once that is played, the dimmest night.
+function openGame() {
+  if (save.champion && dailyOpen() && save.daily.date !== todayKey()) startDaily(); else startNight(...nextNight());
+}
+// In the last open market the first night with no lanterns, or its cook-off when all are lit (the next market opens only once
+// it is won). A champion has none left: the night with the fewest lanterns, the latest of equals.
+function nextNight() {
+  const lit = (m, k) => save.nights[nightKey(m, k)] || 0;
+  if (save.champion) return NIGHTS.flatMap((N, m) => N.map((_, k) => [m, k])).reduce((a, b) => (lit(...b) <= lit(...a) ? b : a));
+  let k = 0; while (k < 5 && lit(save.market, k)) k++;
+  return [save.market, k];
+}
+// ---------- the attract scene behind the route ----------
+function attract() { resetSim(2); autoPlateT = -1; wok.oil = 0.6; wok.heat = 0.6; customers.length = 0; dish = null; chop = null; coach.text = ''; coach.hand = null; }
 function syncGameplay() { setGameplay(mode === 'night' && !screen && !paused && !document.hidden && !Platform.adBusy && !(night && night.ended)); }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { writeSave(); clearInput(); if (mode === 'night' && !screen && !(DEBUG && window.WK && WK.noAutoPause)) pauseGame(); }
@@ -5395,7 +5228,7 @@ function soundFrame(dt) {
     ambT = 0.12; let contact = 0; for (let i = 0; i < P.n; i += 2) if (P.st[i] === 0 && P.ct[i] === 1 && ingOf(i).kind !== 'liquid') contact++;
     const cook = mode === 'night', fry = cook ? clamp(contact / 130, 0, 1) * clamp(wok.heat, 0.35, 1.25) : 0;
     SFX.amb('sizzle', clamp(fry * 0.95 + (cook && wok.oil > 0.2 ? 0.06 * wok.heat : 0), 0, 1));
-    SFX.amb('burner', cook ? clamp(0.25 + 0.32 * wok.heat + flare * 0.35, 0, 1) : mode === 'title' ? 0.22 : 0.12);
+    SFX.amb('burner', cook ? clamp(0.25 + 0.32 * wok.heat + flare * 0.35, 0, 1) : 0.12);
     SFX.amb('insects', night && night.power < 1 ? 0.45 : 0.3); SFX.amb('street', cook ? 0.2 : 0.28); SFX.amb('rain', night && night.rain ? 0.75 : 0);
   }
   if (ev.landed > 6) SFX.play('food_land', { vol: Math.min(1, 0.35 + ev.landed / 80) });
@@ -5407,27 +5240,27 @@ function soundFrame(dt) {
 function sfxAmbience() { }
 // ---------- start over and a late SDK ----------
 function restartWith(s) {
-  clearInput(); paused = false; tut = null; night = null; dish = null;
+  clearInput(); paused = false; tutLearn = null; attract();
   adoptSave(s); writeSave(); applyMute();
-  showTitle(); syncGameplay();
+  openGame();
 }
 function onLateSdk() {
   if (!saveLoaded) return;
   Platform.gameplay = false;
   const stored = readSave();
-  if (stored && saveProgress(stored) > saveProgress(save)) { if (mode === 'night') { night = null; } restartWith(stored); } else { writeSave(); syncGameplay(); }
+  // a night of the late save waits in the pause when the pause was up (a hidden tab puts it up)
+  if (stored && saveProgress(stored) > saveProgress(save)) { const menu = paused; restartWith(stored); if (menu) pauseGame(); } else { writeSave(); syncGameplay(); }
 }
 function bindUI() {
   $('btnMute').onclick = () => { SFX.init(); setMuted(!save.muted); };
-  $('btnPause').onclick = () => { click(); if (mode === 'night') pauseGame(); else showSettings(); };
-  $('btnPlay').onclick = () => { click(); if (!save.tutorial) startNight(0, 0); else showMap(); };
+  $('btnPause').onclick = () => { click(); pauseGame(); };
   $('pResume').onclick = () => { click(); resumeGame(); };
   $('pSound').onclick = () => { setMuted(!save.muted); click(); };
   $('pShake').onclick = () => { save.shake = !save.shake; writeSave(); refreshMuteIcons(); click(); };
   $('pQuit').onclick = () => { SFX.pause(false); click(); paused = false; if (night && !night.ended) { night.ended = true; } night = null; showMap(); };
   $('pStartOver').onclick = () => { SFX.pause(false); click(); showStartOver(); };
   $('skipTut').onclick = () => { click(); skipTutorial(); };
-  $('mapBack').onclick = () => { click(); showTitle(); };
+  $('mapBack').onclick = () => { click(); openGame(); };
   $('mapDaily').onclick = () => { click(); showDailyCard(); };
   $('mapBook').onclick = () => { click(); showBook(); };
   $('cardGo').onclick = () => goCook();
@@ -5435,14 +5268,13 @@ function bindUI() {
   $('resNext').onclick = () => afterResult();
   $('resRetry').onclick = () => retryNight();
   $('shopSkip').onclick = () => { click(); showNextCard(); };
-  $('bookBack').onclick = () => { click(); if (mode === 'book') showTitle(); };
+  $('bookBack').onclick = () => { click(); showMap(); };
 }
-function showSettings() { paused = false; refreshMuteIcons(); $('pResume').textContent = T('Back'); $('pQuit').classList.add('hidden'); showScreen('scrPause'); $('pResume').onclick = () => { click(); $('pResume').textContent = T('Resume'); $('pQuit').classList.remove('hidden'); $('pResume').onclick = () => { click(); resumeGame(); }; showTitle(); }; }
 async function boot() {
   buildSprites();
   resize(); window.addEventListener('resize', resize);
-  // the street and the cook show while the SDK answers (the Play button waits for the save)
-  mode = 'title'; requestAnimationFrame(t => { lastFrameT = t; frame(t); });
+  // the street and the stall show while the SDK answers (the night waits for the save)
+  requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   try { await initPlatform(); } catch (e) { Platform.sdk = null; }
   window.addEventListener('pagehide', () => writeSave());
   LANG = pickLang(new URLSearchParams(location.search).get('lang') || sdkLocale());
@@ -5450,13 +5282,13 @@ async function boot() {
   if (LANG !== 'en') localizeStatic();
   loadSave(); applyMute(); checkAdblock(); bindUI();
   loadingDone();
-  showTitle();
+  openGame();
   cv.focus();
   if (DEBUG) installDebug();
 }
 function localizeStatic() {
   const set = (id, s) => { const el = $(id); if (el) el.textContent = T(s); };
-  set('btnPlay', 'Play'); set('pTitle', 'Paused'); set('pResume', 'Resume'); set('pQuit', 'Quit to the route'); set('pStartOver', 'Start over'); set('skipTut', 'Skip tutorial');
+  set('pTitle', 'Paused'); set('pResume', 'Resume'); set('pQuit', 'Quit to the route'); set('pStartOver', 'Start over'); set('skipTut', 'Skip tutorial');
   set('mapTitle', 'The route'); set('mapBack', 'Back'); set('mapDaily', 'Market Special'); set('mapBook', 'Recipe book'); set('cardGo', 'Cook!'); set('cardBack', 'Back');
   set('resNext', 'Next'); set('resRetry', 'Play again'); set('shopTitle', "The supplier's cart"); set('shopNote', 'One thing per night.'); set('shopSkip', 'Save my money'); set('bookTitle', 'Recipe book'); set('bookBack', 'Back'); set('bookTricksT', 'Tricks');
 }
@@ -5469,7 +5301,7 @@ function installDebug() {
     sim(sec) { const n = Math.round(sec / PH.dt); for (let k = 0; k < n; k++) { if (k % 2 === 0) { const d = PH.dt * 2; timeNow += d; stepGame(d); updateFx(d); updateCustomers(d); soundFrame(d); } physicsStep(); if (simSteps % 6 === 0) tearRopes(); } render(); return WK.state(); },
     state() { let inW = 0, air = 0, pl = 0, sp = 0, gone = 0; for (let i = 0; i < P.n; i++) { const s = P.st[i]; if (s === 2) gone++; else if (s === 1) pl++; else if (s === 3) sp++; else if (P.inW[i]) inW++; else air++; } return { n: P.n, inW, air, plate: pl, spilled: sp, gone, flare: +flare.toFixed(2), mode, screen, tut: tut && tut.step, dish: dish && dish.id, night: night && { t: +night.t.toFixed(1), served: night.served.length, lost: night.lost, ended: night.ended, takings: night.takings + night.tips } }; },
     toss: (s, d) => startToss(s == null ? 1 : s, d || 0), add: id => useItem(id, false), toPlate: () => autoPlate(), heat: lv => { wok.heat = HEATS[lv]; },
-    startNight: (m, k, o) => startNight(m, k, o || {}), startDaily, showMap, showTitle, showBook, showShop, showCard, showResult, endNight, skipTutorial, restartWith, onLateSdk, readSave, saveProgress, showStartOver, dailyDef, evaluate: () => evaluatePlate(), render,
+    startNight: (m, k, o) => startNight(m, k, o || {}), startDaily, openGame, showMap, showBook, showShop, showCard, showResult, endNight, skipTutorial, restartWith, onLateSdk, readSave, saveProgress, showStartOver, dailyDef, evaluate: () => evaluatePlate(), render,
     newDish: rid => { clearWok(); newDish(rid, null); },
     testDish(rid, s = 1, every = 1.15) { WK.hold = true; night = null; customers.length = 0; mode = 'night'; showScreen(null); tut = null; wok.heat = HEATS[1]; clearWok(); newDish(rid, null); return WK.botDish(s, every); }, unlock() { save.tutorial = true; save.market = 5; save.knob = true; save.chop = true; save.pour = true; for (let m = 0; m < 6; m++) for (let k = 0; k < 6; k++) save.nights[nightKey(m, k)] = 2; },
     // bot: cook the active dish start to finish (ingredients in ticket order with sensible waits, tosses on a cadence)
@@ -5544,17 +5376,13 @@ function handsSheet() {
     const up = nm === 'filming (teen)' || nm === 'power-cut torch', base = up ? y0 + 205 * 3 : y0 + chei - 34; cust(P, x0 + (cwid - 12) / 2, base, 3); counter(x0, x0 + cwid, base);
     g.restore(); label(nm + ' (3x)', x0 + 4, y0 + chei + 22, 13);
   });
-  // row 3: the cook on the title at 1x (s 1.22 at 1280x720) resting and mid-toss, 3x close-ups of his two hands, Ricky
+  // row 3: Ricky the rival, resting and mid-toss
   const y3 = b1 + 104 + 2 * (chei + 34) + 26;
-  label('Title cook at 1x (rest, toss) and 3x close-ups; Ricky the rival at 1x (rest, toss) and 3x', 20, y3, 17);
+  label('Ricky the rival at 1x (rest, toss) and 3x', 20, y3, 17);
   const cell = (x0, y0, w, h, fn, txt) => { g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip(); g.fillStyle = '#3a3046'; g.fillRect(x0, y0, w, h); fn(); g.restore(); label(txt, x0 + 4, y0 + h + 20, 13); };
-  const ry = y3 + 14, rh = 420, cs = 1.22;
-  [0, 1].forEach(i => cell(20 + i * 390, ry, 380, rh, () => { const base = ry + rh - 18; drawChef(g, 20 + i * 390 + 220, base, cs, { toss: i, t: 0.4, face: i ? 'wow' : 'grin' }); counter(20 + i * 390, 20 + i * 390 + 380, base - 8 * cs); }, ['cook resting (1x)', 'cook mid-toss (1x)'][i]));
-  const c3 = 3 * cs;
-  cell(800, ry, 320, rh, () => { const x = 800 + 160 + 164 * c3, base = ry + rh * 0.42 + 51 * c3; drawChef(g, x, base, c3, { toss: 0, t: 0.4 }); counter(800, 1120, base - 8 * c3); }, 'towel grip (3x)');
-  cell(1130, ry, 320, rh, () => { const x = 1130 + 160 - 98 * c3, base = ry + rh * 0.5 + 62 * c3; drawChef(g, x, base, c3, { toss: 0, t: 0.4 }); counter(1130, 1450, base - 8 * c3); }, 'arm down, hand behind the counter (3x)');
-  [0, 1].forEach(i => cell(1460 + i * 175, ry, 165, rh, () => { g.save(); g.translate(1460 + i * 175 + 40, ry + rh - 60); g.scale(0.62, 0.62); g.fillStyle = '#2a1a1a'; g.fillRect(-170, -260, 340, 260); drawRicky(g, i); g.restore(); }, ['Ricky (1x)', 'Ricky tossing'][i]));
-  cell(1810, ry, 370, rh, () => { g.save(); g.translate(1810 + 185, ry + rh * 0.5 + 96 * 1.86); g.scale(1.86, 1.86); g.fillStyle = '#2a1a1a'; g.fillRect(-170, -260, 340, 260); drawRicky(g, 0); g.restore(); }, 'Ricky (3x)');
+  const ry = y3 + 14, rh = 420;
+  [0, 1].forEach(i => cell(20 + i * 175, ry, 165, rh, () => { g.save(); g.translate(20 + i * 175 + 40, ry + rh - 60); g.scale(0.62, 0.62); g.fillStyle = '#2a1a1a'; g.fillRect(-170, -260, 340, 260); drawRicky(g, i); g.restore(); }, ['Ricky (1x)', 'Ricky tossing'][i]));
+  cell(370, ry, 370, rh, () => { g.save(); g.translate(370 + 185, ry + rh * 0.5 + 96 * 1.86); g.scale(1.86, 1.86); g.fillStyle = '#2a1a1a'; g.fillRect(-170, -260, 340, 260); drawRicky(g, 0); g.restore(); }, 'Ricky (3x)');
   // row 4: passers-by at 1x and 3x, the coach pointer, the emotes
   const y4 = ry + rh + 60;
   label('Passers-by at 1x and 3x (hands in pockets, the umbrella crook and the scooter grip over the hand); coach pointer; emotes', 20, y4, 17);

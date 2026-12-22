@@ -346,6 +346,21 @@ body.nopanel #toast{left:50%} body.portrait #toast{left:50%;bottom:auto;top:calc
 <div id="toast"></div>
 <div id="adBlock" class="hidden"></div>
 <script>
+// Canvas radii never go below 0: a shrinking animation or a small screen handed arc/ellipse/createRadialGradient a negative
+// radius, which throws IndexSizeError and drops the whole frame (Playgama error log, 2026-12). Every draw call in the game
+// goes through these, so a radius below 0 draws as 0.
+(function () {
+  const pos = v => (v < 0 ? 0 : v);
+  const C = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  for (const P of [C, window.Path2D && Path2D.prototype]) {
+    if (!P || P.__radii) continue; P.__radii = true;
+    const arc = P.arc, arcTo = P.arcTo, ell = P.ellipse;
+    if (arc) P.arc = function (x, y, r, a0, a1, ccw) { return arc.call(this, x, y, pos(r), a0, a1, !!ccw); };
+    if (arcTo) P.arcTo = function (x1, y1, x2, y2, r) { return arcTo.call(this, x1, y1, x2, y2, pos(r)); };
+    if (ell) P.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) { return ell.call(this, x, y, pos(rx), pos(ry), rot, a0, a1, !!ccw); };
+  }
+  if (C && C.createRadialGradient) { const rg = C.createRadialGradient; C.createRadialGradient = function (x0, y0, r0, x1, y1, r1) { return rg.call(this, x0, y0, pos(r0), x1, y1, pos(r1)); }; }
+})();
 'use strict';
 /* =====================================================================
    SPOKE & CHAIN \u2014 a busy corner bike workshop. True the wheel, tune the gears, fix the flat, and get the courier
@@ -7075,12 +7090,11 @@ function genDay(n) {
   const jobs = []; let t = 540;
   const juno = save.juno.last !== date && !(n === 1 && save.tutorial < 2);
   if (juno) { const J = junoJob(save.juno.ch); J.arrive = 540; J.readyBy = 690; J.walkin = true; jobs.push(J); t = 570; }
-  for (const c of save.comebacks.splice(0)) {
+  for (const c of save.comebacks) {   // they leave the save once the day is under way (takeBike)
     const J = genJob(hashStr('cb:' + n + ':' + c.k + c.w), { key: c.key && PEOPLE[c.key] ? c.key : null, person: c.person || null, type: c.type, faults: [{ k: c.k, w: c.w }], arrive: t, readyBy: t + 120, budget: 60, comeback: c,
       complaint: c.why === 'thorn' ? T('Flat again, the same tyre. Did you check inside it?') : T({ spin: 'You had my bike yesterday and nobody checked the wheels.', tyres: 'You had my bike yesterday and nobody checked the tyres.', brakes: 'You had my bike yesterday and nobody checked the brakes.', pedal: 'You had my bike yesterday and nobody checked the gears.', chain: 'You had my bike yesterday and nobody checked the chain.', steer: 'You had my bike yesterday and nobody checked the steering.' }[FAULTS[c.k].chk] || 'You had my bike yesterday and nobody checked the bike.') + ' ' + T('{what}!', { what: fillW(FAULTS[c.k].find, c.w) }) });
     J.person.mood = 'grumpy'; jobs.push(J); t += 25;
   }
-  writeSave();
   const S = SCHEDULE[n];
   if (S) S.forEach((o, i) => jobs.push(genJob(hashStr('sched:' + n + ':' + i + ':' + (save.firstDate || '')), Object.assign({ kind: 'career' }, o))));
   const extra = dayJobCount(n, rank);
@@ -7103,16 +7117,20 @@ function genDay(n) {
   jobs.sort((a, b) => a.arrive - b.arrive);
   return jobs;
 }
-function startDay() {
+// what the game opens on (at boot, after Start over, on a richer save that arrived late, from the menu): the tutorial
+// the first time, then the day with its first customer at the counter
+function openGame() { if (save.tutorial < 2) TUT.start(); else startDay(); }
+// `morning`: the day after the last one starts with the sheet of who is booked in. Opening a day writes nothing (takeBike)
+function startDay(morning) {
   hideSheet(); G.daily = false;
   const n = save.day;
-  G.day = { n, jobs: genDay(n), startCash: save.cash, startRep: save.rep, earned: 0 };
+  G.day = { n, jobs: genDay(n), returning: save.comebacks.length, startCash: save.cash, startRep: save.rep, earned: 0 };
   G.clock = 540; G.job = null; G.scene = 'shop'; G.phase = 'idle'; G.st = null;
   $('menuCol').classList.add('hidden'); layout();
   if (!save.firstDate) save.firstDate = today();
-  save.lastDate = today(); writeSave();
-  if (G.tut) { SFX.play('door_bell', { vol: 0.5 }); checkArrivals(true); nextCustomer(); return; }
-  showMorning(() => { SFX.play('door_bell', { vol: 0.5 }); checkArrivals(true); nextCustomer(); });
+  save.lastDate = today();
+  const go = () => { SFX.play('door_bell', { vol: 0.5 }); checkArrivals(true); nextCustomer(!morning); };
+  if (morning) showMorning(go); else go();
 }
 function showMorning(go) {
   const D = G.day, wd = capFirst(new Date(today() + 'T12:00:00').toLocaleDateString(LANG === 'es' ? 'es' : LANG === 'pt' ? 'pt-BR' : 'en-US', { weekday: 'long' }));
@@ -7137,16 +7155,16 @@ function checkArrivals(quiet) {
     }
   }
 }
-function nextCustomer() {
+function nextCustomer(first) {   // first: the first one waiting, without asking who
   const D = G.day; if (!D) return showMenu();
   G.job = null; G.st = null; G.scene = 'shop'; G.phase = 'idle'; sayBubble(null);
   const waiting = D.jobs.filter(j => j.state === 'waiting' && j.arrived);
   if (!waiting.length) {
     const future = D.jobs.filter(j => j.state === 'waiting' && !j.arrived);
     if (!future.length) return endDay();
-    G.clock = Math.max(G.clock, Math.min(...future.map(j => j.arrive))); checkArrivals(); return nextCustomer();
+    G.clock = Math.max(G.clock, Math.min(...future.map(j => j.arrive))); checkArrivals(); return nextCustomer(first);
   }
-  if (waiting.length === 1 || G.tut) return toCounter(waiting[0]);
+  if (waiting.length === 1 || first) return toCounter(waiting[0]);
   showRack(waiting);
 }
 function showRack(waiting) {
@@ -7168,6 +7186,8 @@ function takeBike() {
   const J = G.job; if (!J) return;
   if (G.tut && !TUT.allow('take')) { TUT.nudge(); return; }
   sayBubble(null); G.phase = 'inspect'; J.state = 'work'; SFX.play('clamp', { vol: 0.8 }); advanceClock(2);
+  if (G.day && !J.tutorial) { save.comebacks.splice(0, G.day.returning); G.day.returning = 0; }   // the day is under way
+  writeSave();
   UI.side(); UI.bar(); tutEvent('take'); syncGameplay();
 }
 function doCheck(c) {
@@ -7309,7 +7329,7 @@ function handBack(asIs) {
   if (R.late > 0 && !J.daily) line = T('You said {t}.', { t: fmtClock(J.readyBy) }) + ' ' + line;
   layout(); UI.side(); UI.bar(); sayBubble(esc(line), J.person.short);
   SFX.play('coins', { vol: 0.7, delay: 0.3 }); if (R.stars === 3) { SFX.sting('win'); happytime(); const L2 = shopLayout(); burst(L2.cust.x, L2.cust.y, 'confetti', 50); }
-  setTimeout(() => showResult(J, R, line), 900);
+  setTimeout(() => { if (G.result === R) showResult(J, R, line); }, 900);
   syncGameplay();
 }
 function showResult(J, R, line) {
@@ -7363,10 +7383,10 @@ function endDay() {
     <p>${tomorrow.join(' ')}</p>
     <div class="btns"><button class="btn gold" id="eShop">${T('Supplier')}</button><button class="btn teal" id="eNext">${T('Open tomorrow')}</button><button class="btn wide" id="eMenu">${T('Menu')}</button></div>`);
   $('eShop').onclick = () => { SFX.click(); showSupplier(() => endDayAgain()); };
-  $('eNext').onclick = () => { SFX.click(); const go = () => startDay(); if (midgameOk()) Platform.ad('midgame', go); else go(); };
+  $('eNext').onclick = () => { SFX.click(); const go = () => startDay(true); if (midgameOk()) Platform.ad('midgame', go); else go(); };
   $('eMenu').onclick = () => { SFX.click(); showMenu(); };
   SFX.sting(done.length && !lost.length ? 'win' : 'discover');
-  function endDayAgain() { hideSheet(); showSheet(`<h2>${T('Ready for tomorrow?')}</h2><div class="btns"><button class="btn teal wide" id="eNext2">${T('Open tomorrow')}</button><button class="btn wide" id="eMenu2">${T('Menu')}</button></div>`, 'small'); $('eNext2').onclick = () => { SFX.click(); const go = () => startDay(); if (midgameOk()) Platform.ad('midgame', go); else go(); }; $('eMenu2').onclick = () => { SFX.click(); showMenu(); }; }
+  function endDayAgain() { hideSheet(); showSheet(`<h2>${T('Ready for tomorrow?')}</h2><div class="btns"><button class="btn teal wide" id="eNext2">${T('Open tomorrow')}</button><button class="btn wide" id="eMenu2">${T('Menu')}</button></div>`, 'small'); $('eNext2').onclick = () => { SFX.click(); const go = () => startDay(true); if (midgameOk()) Platform.ad('midgame', go); else go(); }; $('eMenu2').onclick = () => { SFX.click(); showMenu(); }; }
 }
 // ---------- supplier, wall, help, daily ----------
 function showSupplier(back) {
@@ -7406,7 +7426,7 @@ function startDaily() {
 }
 function startTutorialJob() {
   $('menuCol').classList.add('hidden');
-  G.daily = false; G.day = { n: save.day, jobs: [], startCash: save.cash, startRep: save.rep, earned: 0 }; G.clock = 540;
+  G.daily = false; G.day = { n: save.day, jobs: [], returning: save.comebacks.length, startCash: save.cash, startRep: save.rep, earned: 0 }; G.clock = 540;
   const J = genJob(hashStr('tutorial-juno'), { key: 'juno', kind: 'juno', type: 'courier', bikeO: { paint: '#d2452f', brand: 'Ferret' }, walkin: true, juno: 0, faults: [{ k: 'flat', w: 'R' }], complaint: T('Flat! I\u2019ve got a parcel due at noon.'), budget: 45, arrive: 540, readyBy: 720, tutorial: true });
   J.M.tubes.R.cause.kind = 'glass'; J.M.tubes.R.glueWait = 3.2; J.M.tubes.R.holes[0].u = 0.62; J.M.tubes.R.cause.u = 0.62;
   J.arrived = true; J.state = 'waiting'; G.day.jobs.push(...genDay(save.day).filter(j => j.juno == null)); G.day.jobs.unshift(J);
@@ -7442,7 +7462,7 @@ function backToPause() {   // Cancel (or Escape) on the confirmation: back to th
 function restartWith(s) {
   clearInput(); G.paused = false; G.startOver = false; G.tut = null; G.st = null; G.job = null; G.day = null; G.daily = false; G.drag = null; G.result = null; SHOP.anim = null;
   adoptSave(s); writeSave(); applyMute(); SPR.clear();
-  showMenu();
+  hideSheet(); openGame();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
@@ -7507,7 +7527,7 @@ function showMenu() {
     ${started ? `<button class="btn" id="mTut" style="min-height:40px;font-size:14px;justify-content:center">${TXT.tutorial}</button>` : ''}
     <div class="mfoot">${TXT.ranks[rankOf(save.rep)]} \u00B7 ${fmtMoney(save.cash)} \u00B7 ${T('{n} bikes fixed', { n: save.stats.bikes })}</div>`;
   drawBadge($('menuBadge'));
-  $('mPlay').onclick = () => { SFX.click(); col.classList.add('hidden'); if (save.tutorial < 2) TUT.start(); else startDay(); };
+  $('mPlay').onclick = () => { SFX.click(); openGame(); };
   $('mDaily').onclick = () => { SFX.click(); startDaily(); };
   $('mShop').onclick = () => { SFX.click(); showSupplier(); };
   $('mWall').onclick = () => { SFX.click(); showWall(); };
@@ -7672,8 +7692,8 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { writeSave(); clearInput(); if ((G.scene === 'shop' || G.scene === 'station') && !G.paused && !G.sheet) pauseGame(); } syncGameplay(); });
   addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('blur', () => clearInput());
-  showMenu();
-  requestAnimationFrame(() => loadingDone());
+  loadingDone();
+  openGame();
   if (DEBUG) installDebug();
 }
 function initAudio() {
@@ -7721,7 +7741,7 @@ function installDebug() {
     solve() { if (!G.st) return null; const ok = BOT.station(G.st); return { ok, stage: G.st.stage || null }; },
     botMove() { return G.st ? STN[G.st.key].bot(G.st) : null; },
     finish: () => finishStation(true), hand: () => handBack(true), result: () => G.result,
-    playJob: o => BOT.playJob(o), playDay: () => BOT.playDay(), day: startDay, menu: showMenu, daily: startDaily, tutorial: () => TUT.start(),
+    playJob: o => BOT.playJob(o), playDay: () => BOT.playDay(), day: startDay, openGame, menu: showMenu, daily: startDaily, tutorial: () => TUT.start(),
     coach: () => coachNow(), wheel: () => G.st && G.st.W, gears: () => G.st && G.st.G,
     // page coordinates of the coach's target (an element centre or a canvas point)
     ptPage() { const c = coachNow(); let pt = c && c.pt; if (G.tut && G.sheet) { const s = TUT.cur(); pt = s && s.pt && s.pt(); } if (!pt) return null; if (pt instanceof Element) { const r = pt.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; } const r = cv.getBoundingClientRect(); return [r.left + pt[0], r.top + pt[1]]; },

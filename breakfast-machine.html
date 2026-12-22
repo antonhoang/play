@@ -89,6 +89,11 @@ button{font-family:var(--font);cursor:pointer;-webkit-tap-highlight-color:transp
 .cb[disabled]{filter:grayscale(.7) opacity(.55);cursor:default}
 .cb.big{min-height:58px;font-size:21px;padding:0 26px;border-radius:22px 19px 23px 18px / 19px 23px 18px 22px}
 .cb.sq{width:46px;min-width:46px;padding:0}
+/* rewarded-ad marker (Playgama review 2026-12-15): a video tag on every button that plays an ad for a reward */
+.adTag{position:absolute;right:-4px;top:-10px;display:flex;align-items:center;gap:3px;height:19px;padding:0 6px 0 4px;border-radius:10px 8px 10px 7px;background:var(--ink);color:#fff;
+  font:900 11px/1 var(--font);letter-spacing:.5px;text-shadow:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 2px 0 rgba(20,8,24,.5),0 3px 5px rgba(20,8,24,.3);pointer-events:none;transform:rotate(4deg)}
+.adTag i{position:relative;width:12px;height:9px;border-radius:2.5px;background:#ffdc90}
+.adTag i::after{content:'';position:absolute;left:4.5px;top:2px;border-left:4px solid var(--ink);border-top:2.5px solid transparent;border-bottom:2.5px solid transparent}
 .cb canvas.ico{width:26px;height:26px;pointer-events:none}
 .cb.big canvas.ico{width:30px;height:30px}
 /* HUD */
@@ -277,7 +282,7 @@ input.code{font:800 16px var(--font);padding:10px 12px;border-radius:12px;border
   </div>
   <div id="tray" class="card zoomUI">
     <div id="trayList"></div>
-    <div id="trayFoot"><div id="trayBtns"><button id="bUndo" class="cb ghost sq" aria-label="Undo"><canvas class="ico" data-i="undo"></canvas></button><button id="bClear" class="cb ghost sq" aria-label="Clear"><canvas class="ico" data-i="clear"></canvas></button><button id="bHint" class="cb sun sq hidden" aria-label="Grandpa's hint"><canvas class="ico" data-i="hint"></canvas></button></div>
+    <div id="trayFoot"><div id="trayBtns"><button id="bUndo" class="cb ghost sq" aria-label="Undo"><canvas class="ico" data-i="undo"></canvas></button><button id="bClear" class="cb ghost sq" aria-label="Clear"><canvas class="ico" data-i="clear"></canvas></button><button id="bHint" class="cb sun sq hidden" aria-label="Grandpa's hint (watch an ad)" title="Grandpa's hint (watch an ad)"><canvas class="ico" data-i="hint"></canvas><span class="adTag" aria-hidden="true"><i></i>AD</span></button></div>
     <button id="bPlay" class="cb big"><canvas class="ico" data-i="play"></canvas><span>Play</span></button></div>
   </div>
   <div id="selBar" class="card zoomUI hidden">
@@ -604,6 +609,7 @@ const I18N = {
     "Grid dots: On": "Puntos de rejilla: s\u00ED",
     "Grid dots: Off": "Puntos de rejilla: no",
     "Grandpa's hint": "Pista del abuelo",
+    "Grandpa's hint (watch an ad)": "Pista del abuelo (ver un anuncio)",
     "No hint available right now": "No hay pistas disponibles ahora",
     "Ad blocker on": "Bloqueador activo",
     "A ghost shows where Grandpa would put a part": "Una silueta muestra d\u00F3nde pondr\u00EDa el abuelo una pieza",
@@ -968,6 +974,7 @@ const I18N = {
     "Grid dots: On": "Pontos da grade: ligado",
     "Grid dots: Off": "Pontos da grade: desligado",
     "Grandpa's hint": "Dica do vov\u00F4",
+    "Grandpa's hint (watch an ad)": "Dica do vov\u00F4 (assistir a um an\u00FAncio)",
     "No hint available right now": "Nenhuma dica dispon\u00EDvel agora",
     "Ad blocker on": "Bloqueador ativo",
     "A ghost shows where Grandpa would put a part": "Uma silhueta mostra onde o vov\u00F4 poria uma pe\u00E7a",
@@ -1273,7 +1280,7 @@ function happytime() { sdkCall(sdk => sdk.game.happytime()); }
 // One ad at a time: from the request until the ad ends the game is frozen and takes no input; audio is off while the ad
 // plays. done(ok) runs exactly once: ok only after adFinished; false on adError (no fill, adblock, ads switched off), on a
 // throw, or when a request never starts (12 s watchdog). Rewarded callers grant only on ok; otherwise the offer stays.
-// Placements: rewarded "x2 coins" on the results card; midgame when the player starts the next match from the results
+// Placements: rewarded "Grandpa's hint" in the build tray (marked with an AD video tag); midgame when the player starts the next match from the results
 // card (never right after a rewarded ad on that card, never at game start, never during a match).
 const AD_GAP = 180000;           // ms: no midgame in the first 3 minutes of play, then at least 3 minutes between ads
 Object.assign(Platform, { adBusy: false, adMuted: false, playT0: 0, lastAdT: 0, adblock: false });
@@ -1336,7 +1343,7 @@ function defaultSave() {
   return { ver: SAVE_VER,
     tutorial: false, muted: false, shake: true, grid: true,
     stars: {}, best: {}, fails: {}, seen: {}, disc: {},
-    daily: { last: '', streak: 0, best: {}, maxStreak: 0 }, weekly: {}, gallery: [], runs: 0, solved: 0, lastPz: 'k1', sandbox: {}, secrets: {},
+    daily: { last: '', streak: 0, best: {}, maxStreak: 0 }, weekly: {}, gallery: [], runs: 0, solved: 0, sandbox: {}, secrets: {},
   };
 }
 const save = defaultSave();
@@ -1348,7 +1355,6 @@ function migrateSave(s) {   // any stored version to the current shape; a missin
   d.gallery = Array.isArray(d.gallery) ? d.gallery.filter(isObj) : [];
   for (const k of ['stars', 'best', 'fails', 'seen', 'disc', 'weekly', 'sandbox', 'secrets']) if (!isObj(d[k])) d[k] = {};
   for (const k of ['runs', 'solved']) if (!isFinite(d[k])) d[k] = 0;
-  if (typeof d.lastPz !== 'string') d.lastPz = 'k1';
   d.ver = SAVE_VER;
   return d;
 }
@@ -4761,7 +4767,6 @@ function loadPuzzle(P, kind, layout) {
   if (G.tut && !P.tut) { G.tut = null; hideTut(); }   // leaving the tutorial for any other puzzle ends it
   G.P = P; G.kind = kind || 'puzzle'; G.layout = (layout || []).map(e => Object.assign({}, normItem(e))); G.undo = []; G.sel = null; G.drag = null; G.hintGhost = null; G.fails = 0; G.lastRes = null;
   G.rp = null; FX.length = 0; bgDirty = true; SPR.clear(); V.userOut = false; setZoom(PORTRAIT ? V.fit : 1, ROOM_W / 2, ROOM_H / 2); enterBuild(); updateHUD(); showScreen(null);
-  if (P.id) { save.lastPz = P.id; writeSave(); }
   const newParts = trayOf().filter(t => !save.seen[t.k]); if (newParts.length && kind !== 'sandbox' && !P.tut) { toast(tr('newPart', { p: KIND[newParts[0].k].name })); }
   for (const t of trayOf()) save.seen[t.k] = 1; writeSave();
   snd('ui_open');
@@ -4904,7 +4909,13 @@ function showMenu() {
 }
 function menuStats() { const el = $('menuStats'); const st = totalStars(), all = PUZZLES.length * 3; const nS = PUZZLES.filter(p => p.secret || p.hiddenBonus).length, gotS = Object.keys(save.secrets || {}).filter(k => PUZZLES.some(p => p.id === k && (p.secret || p.hiddenBonus))).length;
   el.innerHTML = `<span class="chip card">\u2605 ${st} / ${all}</span><span class="chip card">${tr('rank' + rankOf())}</span>` + (gotS ? `<span class="chip card">${tr('secretsN', { a: gotS, b: nS })}</span>` : '') + (save.daily.streak ? `<span class="chip card">${tr('streak', { n: save.daily.streak })}</span>` : ''); }
-function nextPuzzle() { for (const P of PUZZLES) if (!save.stars[P.id] && puzzleUnlocked(P)) return P; const cur = PUZZLES.find(p => p.id === save.lastPz); return cur || PUZZLES[0]; }
+// Opens the save straight into play: the tutorial, then the first open puzzle not solved yet, then today's daily until it is solved, then the open puzzle with the fewest stars.
+function openGame() {
+  if (!save.tutorial) { startTutorial(); return; }
+  const stars = P => save.stars[P.id] || 0, open = PUZZLES.filter(puzzleUnlocked), next = open.find(P => !stars(P));
+  if (!next && save.daily.last !== todayStr()) startDaily();
+  else loadPuzzle(next || open.reduce((a, b) => (stars(b) <= stars(a) ? b : a)), 'puzzle');
+}
 function showRooms() {
   const el = $('roomList'); el.innerHTML = ''; $('roomsSub').textContent = tr('starsOf', { a: totalStars(), b: PUZZLES.length * 3 }) + ' \u00B7 ' + tr('rank' + rankOf());
   ROOMS.forEach((R, i) => { const d = document.createElement('div'), un = roomUnlocked(i), got = PUZZLES.filter(p => p.room === i).reduce((s, p) => s + (save.stars[p.id] || 0), 0); d.className = 'room' + (un ? '' : ' locked');
@@ -5393,7 +5404,7 @@ function bindUI() {
   on('resNext', () => { const P = nextAfter(G.P); afterResult(() => P ? loadPuzzle(P, 'puzzle') : showRooms()); });
   on('resReplay', () => { if (G.M && G.rec) startReplay(G.M, G.rec); }); on('resImprove', () => { showScreen(null); resetRun(); }); on('resMenu', () => afterResult(showMenu));
   on('resShare', () => shareCode());
-  on('mPlay', () => { snd('ui_click'); if (!save.tutorial) startTutorial(); else loadPuzzle(nextPuzzle(), 'puzzle'); }); on('mPuzzles', showRooms); on('mDaily', showDaily); on('mSandbox', showSandbox); on('mGallery', showGallery); on('mWeekly', startWeekly); on('mSettings', () => openSettings(false));
+  on('mPlay', () => { snd('ui_click'); openGame(); }); on('mPuzzles', showRooms); on('mDaily', showDaily); on('mSandbox', showSandbox); on('mGallery', showGallery); on('mWeekly', startWeekly); on('mSettings', () => openSettings(false));
   on('pzsBack', showRooms); on('dlPlay', () => startDaily());
   on('stReset', () => { snd('ui_click'); confirmStartOver(true); }); on('stResetNo', () => { snd('ui_click'); confirmStartOver(false); });
   on('stResetYes', () => { snd('ui_click'); restartWith(Object.assign(defaultSave(), { muted: save.muted, shake: save.shake, grid: save.grid })); });
@@ -5419,7 +5430,7 @@ function confirmStartOver(on) {
 function restartWith(s) {
   confirmStartOver(false); if (G.drag) dragEnd(0, 0, true); G.rp = null; G.tut = null; hideTut();
   adoptSave(s); writeSave(); applyMute(); refreshMuteIcons();
-  if (!save.tutorial) startTutorial(); else showMenu();
+  openGame();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
@@ -5451,7 +5462,7 @@ async function boot() {
   loadSave(); initSound(); applyMute(); bindUI(); checkAdblock(); refreshMuteIcons();
   const q = location.search, pz = (q.match(/[?&]pz=([\w-]+)/) || [])[1];
   if (pz && DEBUG && PUZZLES.find(p => p.id === pz)) loadPuzzle(PUZZLES.find(p => p.id === pz), 'puzzle');
-  else if (!save.tutorial && !/[?&]menu\b/.test(q)) startTutorial(); else showMenu();
+  else if (/[?&]menu\b/.test(q)) showMenu(); else openGame();
   cv.focus({ preventScroll: true });
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.BM = {

@@ -576,7 +576,6 @@ const I18N = {
     "Rosettes": "Escarapelas",
     "Coins": "Monedas",
     "Streak": "Racha",
-    "Play": "Jugar",
     "Meet Aggie and Glen": "Conoce a Aggie y Glen",
     "Trials": "Concursos",
     "All placed!": "\u00A1Podio en todos!",
@@ -957,7 +956,6 @@ const I18N = {
     "Rosettes": "Rosetas",
     "Coins": "Moedas",
     "Streak": "Sequ\u00EAncia",
-    "Play": "Jogar",
     "Meet Aggie and Glen": "Conhe\u00E7a Aggie e Glen",
     "Trials": "Provas",
     "All placed!": "P\u00F3dio em todas!",
@@ -1368,9 +1366,14 @@ Platform.ad = (type, done) => {
   } catch (e) { finish(false); }
   return true;
 };
+const HOST_AD_GAP = 60000;       // ms: with a host that paces interstitials, no midgame within a minute of any ad of ours
 function midgameOk() {
   if (!Platform.canAd() || Platform.adBusy || Platform.adblock) return false;
   const now = Date.now();
+  // A host that paces interstitials itself (its SDK says ad.pacesInterstitials: Playgama Bridge holds back the first one
+  // and keeps its own minimum gap, and answers a request inside that gap with an immediate "failed") gets every natural
+  // pause; only an ad the player just watched here (a rewarded) holds it back.
+  if (Platform.sdk && Platform.sdk.ad && Platform.sdk.ad.pacesInterstitials) return !Platform.lastAdT || now - Platform.lastAdT >= HOST_AD_GAP;
   return !!Platform.playT0 && now - Platform.playT0 >= AD_GAP && (!Platform.lastAdT || now - Platform.lastAdT >= AD_GAP);
 }
 function adBlock(on) { $('adBlock').classList.toggle('hidden', !on); }
@@ -6736,7 +6739,7 @@ function showMenu() {
     '<div id="menuTag">' + T(tags[(new Date().getDate()) % tags.length]) + '</div>' +
     (save.tutorial ? '<div id="menuStats"><div class="card"><span class="lbl">' + T('Rosettes') + '</span><b>' + ros + '</b></div><div class="card"><span class="lbl">' + T('Coins') + '</span><b>' + save.coins + '</b></div><div class="card"><span class="lbl">' + T('Streak') + '</span><b>' + T('{n} d', { n: daily.streak || 0 }) + '</b></div></div>' : '') +
     '<div class="col">' +
-    (!save.tutorial ? '<button class="btn green mbtn" id="mPlay"><span>' + T('Play') + '</span><span class="r">' + T('Meet Aggie and Glen') + '</span></button>'
+    (!save.tutorial ? '<button class="btn green mbtn" id="mTut"><span>' + T('Tutorial') + '</span><span class="r">' + T('Meet Aggie and Glen') + '</span></button>'
       : '<button class="btn green mbtn" id="mTrials"><span>' + T('Trials') + '</span><span class="r">' + (next ? esc(next.n) : T('All placed!')) + '<br>' + T('{cls} class', { cls: esc(LEVELS[lvl].n) }) + '</span></button>' +
         '<button class="btn mbtn" id="mDaily"><span>' + T('Daily Trial') + '</span><span class="r">' + (ds != null ? T('Best {pts}', { pts: fmtPts(ds.pts) + '/' + ds.max }) : '<span class="new">' + T('NEW') + '</span>') + '</span></button>' +
         '<button class="btn mbtn" id="mFarm"><span>' + T('Farm jobs') + '</span><span class="r">' + SEASONS[seasonOf()] + (save.farm.last !== today ? ' <span class="new">' + T('TODAY') + '</span>' : '') + '</span></button>' +
@@ -6744,7 +6747,6 @@ function showMenu() {
     '</div>' +
     '<div id="menuFoot">' + (save.tutorial ? '<button class="btn ghost" id="mPrac">' + T('Practice') + '</button><button class="btn ghost" id="mTut">' + T('Tutorial') + '</button>' : '') + '<button class="btn ghost" id="mHelp">' + T('Controls') + '</button><button class="btn ghost" id="mSet">' + T('Settings') + '</button></div>';
   const on = (id, fn) => { const b = $(id); if (b) b.onclick = () => { uiClick(); fn(); }; };
-  on('mPlay', () => startTutorial());
   on('mTrials', () => showTrials());
   on('mDaily', () => showDaily());
   on('mFarm', () => showFarm());
@@ -7001,6 +7003,18 @@ function resumeGame() { paused = false; showScreen(null); lastFrameT = performan
 function quitToMenu() { showScreen(null); if (RUN && !RUN.over) setGameplay(false); SFX.stopLoops(); showMenu(); }
 // ---------- starting runs ----------
 let LAST = null;
+// Opens the game in play (on boot, with a whole new save, after "Skip tutorial"): the tutorial until it is done, then the next
+// trial to place in, then today's daily, then the trial with the lowest place. The run starts at once, without the walk down
+// to the post, and a flag names it.
+function openGame() {
+  const next = nextTrial(), place = t => save.trials[t.id].place;
+  if (!save.tutorial) startTutorial();
+  else if (next) startTrial(next.id);
+  else if (!save.daily.best[localDate()]) startDaily();
+  else startTrial(TRIALS.reduce((a, b) => (place(b) >= place(a) ? b : a)).id);
+  RUN.intro = 0; camFrame(0, true); syncGameplay();
+  flag($('tName').textContent, $('tSub').textContent, 2);
+}
 function beginRun(def, mode, opts) {
   showScreen(null); paused = false;
   $('flag').classList.remove('show'); clearTimeout(flag.h);
@@ -7237,7 +7251,7 @@ const TUT = {
     const bob = Math.sin(performance.now() / 220) * 5;
     h.style.left = (r.left + r.width * 0.55) + 'px'; h.style.top = (r.top + r.height * 0.45 + bob) + 'px';
   },
-  skip() { this.on = false; this.step = null; $('tutHand').classList.add('hidden'); save.tutorial = true; writeSave(); showMenu(); },
+  skip() { save.tutorial = true; writeSave(); openGame(); },
 };
 function startTutorial() {
   const def = { id: 'tutorial', n: 'Aggie\'s paddock', breed: 'mule', k: 3, lift: [-2, 30], north: 14, hw: 26, ys: -12, pen: [1.5, 8.5, PI / 2], draw: [0, 40], exhaust: false, set: 'dales', wx: 'morning', time: 0, phases: ['outrun', 'lift', 'pen'], drawK: 0.2 };
@@ -7415,8 +7429,9 @@ async function boot() {
     syncGameplay();
   });
   window.addEventListener('pagehide', () => writeSave());
-  showMenu();
-  requestAnimationFrame(t => { lastFrameT = t; frame(t); requestAnimationFrame(() => loadingDone()); });
+  loadingDone();   // before the game opens in play: the portal hears the loading end first
+  openGame();
+  requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   setTimeout(synthIdle, 700);
   if (DEBUG) setupDebug();
 }
@@ -7439,13 +7454,11 @@ function localizeDOM(root) {
   for (let n = w.nextNode(); n; n = w.nextNode()) { const t = n.nodeValue, s = t.trim(); if (s && n.parentNode && !/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) { const r = T(s); if (r !== s) n.nodeValue = t.replace(s, r); } }
   for (const el of (root || document.body).querySelectorAll('[aria-label],[title]')) for (const a of ['aria-label', 'title']) { const v = el.getAttribute(a); if (v) el.setAttribute(a, T(v)); }
 }
-// Swap in a whole new save and open the menu as on boot: Start over, or a richer save that arrives with a late SDK.
+// Swap in a whole new save and open the game as on boot: Start over, or a richer save that arrives with a late SDK.
 function restartWith(s) {
-  if (RUN && VIEW === 'play') { if (!RUN.over) setGameplay(false); SFX.stopLoops(); }
-  TUT.on = false; TUT.step = null; $('tutHand').classList.add('hidden'); paused = false;
   adoptSave(s); writeSave();
   for (const id of Object.keys(DOGS)) if (DOGS[id].own) dogState(id);
-  writeSave(); applyMute(); showMenu();
+  writeSave(); applyMute(); openGame();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {

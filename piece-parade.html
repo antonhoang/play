@@ -2295,7 +2295,7 @@ const mistakeAllow = cfg => 1 + Math.floor(cfg.cols * cfg.rows / 12);
 // =====================================================================
 let S = null;
 const game = { panel: null, time: 0, hidden: false, bot: false, botSkill: 'casual' };
-function startLevel(cfg) {
+function startLevel(cfg, opening) {
   const rng = mulberry32(cfg.seed);
   const N = cfg.cols * cfg.rows;
   S = {
@@ -2339,12 +2339,18 @@ function startLevel(cfg) {
   staticDirty = true;
   Snd.play('start');
   const intros = cfg.feats.filter(f => !save.seen[f] && TWISTS[f]);
-  if (intros.length) openPanel('intro', { list: intros, i: 0 });
+  if (intros.length && opening) twistBanner(intros[0]);
+  else if (intros.length) openPanel('intro', { list: intros, i: 0 });
   else if (!cfg.tutorial) levelBanner();
 }
 function newPiece(r, c, decoy) {
   return { id: S.nextId++, r, c, decoy, dpic: -1, rot: 0, rv: 0, kind: 'n', ice: 0, fuse: 0, fuseMax: 1, assigned: false,
     where: 'queue', belt: 0, s: 0, tray: -1, binT: 0, wob: Math.random() * 6, pop: 0, shake: 0, tapT: 0 };
+}
+// the level the game opens on gets no card over it: its new twist is said in passing while the belt already runs
+function twistBanner(f) {
+  save.seen[f] = true;
+  banner('NEW: ' + TWISTS[f].title.toUpperCase(), TWISTS[f].text, C.gold, 7, true);
 }
 function levelBanner() {
   const cfg = S.cfg, pic = PICS[cfg.pic];
@@ -3966,7 +3972,10 @@ function drawOverlays(c) {
       c.translate(cx, B.y + Math.min(B.h * 0.16, 50 * U)); c.scale(sc, sc);
       const px = fitText(c, b.text, W * 0.8, 24 * U, 900);
       textO(c, b.text, 0, 0, px, b.color, 'rgba(50,26,10,0.92)', 6 * U);
-      if (b.sub) textO(c, b.sub, 0, px * 0.9, Math.max(11.5, 12 * U), '#fff4dc', 'rgba(50,26,10,0.92)', 4 * U, 'center', 800);
+      if (b.sub) {
+        const sp = Math.max(11.5, 12 * U);
+        wrap(c, b.sub, Math.min(W * 0.8, 340 * U), sp).forEach((l, i) => textO(c, l, 0, px * 0.9 + i * sp * 1.35, sp, '#fff4dc', 'rgba(50,26,10,0.92)', 4 * U, 'center', 800));
+      }
     } else {
       c.translate(cx, cy); c.scale(sc, sc);
       const px = fitText(c, b.text, Math.min(W * 0.86, B.w * 1.2), 38 * U, 900);
@@ -4966,7 +4975,7 @@ async function boot() {
   loadSave();
   booted = true;
   Snd.applyMute();
-  startLevel(levelConfig(Math.max(1, save.level)));
+  startLevel(levelConfig(Math.max(1, save.level)), true);
   hud.coinShown = save.coins;
   loadingDone();
   // the first gameplayStart fires as soon as the level is playable, without waiting for a frame
