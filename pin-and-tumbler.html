@@ -332,6 +332,36 @@ body.portrait .pc.jobc canvas{display:none}
 <div id="toast"></div>
 <div id="adBlock" class="hidden"></div>
 <script>
+// roundRect for browsers without it (Safari before 16, old Chrome; Playgama 2026-12: "roundRect is not a function"):
+// the same path drawn with arcTo; radii as a number or a list of 1-4 numbers, like the standard method
+(function () {
+  const add = (P) => { if (!P || P.roundRect) return; P.roundRect = function (x, y, w, h, r) {
+    let rs = Array.isArray(r) ? r.map(v => (typeof v === 'object' && v ? v.x || 0 : +v || 0)) : [+r || 0];
+    rs = rs.length === 1 ? [rs[0], rs[0], rs[0], rs[0]] : rs.length === 2 ? [rs[0], rs[1], rs[0], rs[1]] : rs.length === 3 ? [rs[0], rs[1], rs[2], rs[1]] : rs.slice(0, 4);
+    if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+    const k = Math.min(1, w / Math.max(1e-9, rs[0] + rs[1], rs[2] + rs[3]), h / Math.max(1e-9, rs[0] + rs[3], rs[1] + rs[2]));
+    const [tl, tr, br, bl] = rs.map(v => Math.max(0, v) * k);
+    this.moveTo(x + tl, y); this.arcTo(x + w, y, x + w, y + h, tr); this.arcTo(x + w, y + h, x, y + h, br);
+    this.arcTo(x, y + h, x, y, bl); this.arcTo(x, y, x + w, y, tl); this.closePath();
+  }; };
+  add(window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype);
+  add(window.Path2D && Path2D.prototype);
+})();
+// Canvas radii never go below 0: a shrinking animation or a small screen handed arc/ellipse/createRadialGradient a negative
+// radius, which throws IndexSizeError and drops the whole frame (Playgama error log, 2026-12). Every draw call in the game
+// goes through these, so a radius below 0 draws as 0.
+(function () {
+  const pos = v => (v < 0 ? 0 : v);
+  const C = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  for (const P of [C, window.Path2D && Path2D.prototype]) {
+    if (!P || P.__radii) continue; P.__radii = true;
+    const arc = P.arc, arcTo = P.arcTo, ell = P.ellipse;
+    if (arc) P.arc = function (x, y, r, a0, a1, ccw) { return arc.call(this, x, y, pos(r), a0, a1, !!ccw); };
+    if (arcTo) P.arcTo = function (x1, y1, x2, y2, r) { return arcTo.call(this, x1, y1, x2, y2, pos(r)); };
+    if (ell) P.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) { return ell.call(this, x, y, pos(rx), pos(ry), rot, a0, a1, !!ccw); };
+  }
+  if (C && C.createRadialGradient) { const rg = C.createRadialGradient; C.createRadialGradient = function (x0, y0, r0, x1, y1, r1) { return rg.call(this, x0, y0, pos(r0), x1, y1, pos(r1)); }; }
+})();
 'use strict';
 /* =====================================================================
    PIN & TUMBLER \u2014 a city locksmith on the night shift. Pick the lock, cut the key, crack the safe,
@@ -3786,6 +3816,21 @@ function updateTimers(dt) { for (let i = TIMERS.length - 1; i >= 0; i--) { const
 // =====================================================================
 // 10b. CAREER FLOW (menu \u2192 shift map \u2192 travel \u2192 the door \u2192 work \u2192 pay \u2192 next call)
 // =====================================================================
+// Opening the game is opening a lock: the tutorial, or the first call on the board with nothing to check or to hear at its
+// door (else the first caller's door). The player did not take that call, so leaving it costs nothing and the drive is not
+// charged; the morning paper, which takes its fines when it is read, waits for the next shift the player starts.
+const shiftOver = sh => sh.clock >= SHIFT_END - 10 || !sh.board.length;
+function openGame() {
+  hideMenu();
+  if (!save.tutorial) { startTutorial(); return; }
+  if (save.shift && shiftOver(save.shift)) closeShift();
+  const sh = save.shift || newShift(), job = sh.board.find(j => j.legit && !j.vicLockout && !j.say && !(j.urgent && sh.clock > j.deadline));
+  G.mode = 'career';
+  if (!job) { arrive(sh.board[0]); return; }
+  standAt(job, 'brief'); G.street.decided = 'open'; G.street.opened = true;
+  startJobWork(job);
+}
+const openedCall = () => !!(G.street && G.street.opened);
 function showMenu() {
   hideHint(); W_ = null; G.scene = 'menu'; G.mode = 'menu'; G.job = null; G.street = null; G.travel = null;
   hideSheet(); layout();
@@ -3816,7 +3861,7 @@ function goMap(fresh) {
   if (!G.sel || !sh.board.find(j => j.id === G.sel)) G.sel = sh.board.length ? sh.board[0].id : null;
   layout(); renderPanel(); syncGameplay();
   SFX.amb('rain', 0.4);
-  if (sh.clock >= SHIFT_END - 10 || !sh.board.length) { after(0.4, () => { if (G.scene === 'map') endShift(); }); return; }
+  if (shiftOver(sh)) { after(0.4, () => { if (G.scene === 'map') endShift(); }); return; }
   if (fresh && sh.done.length === 0) { const n = sh.board.length; say(null, `<span class="who">${T('Radio')}</span>${T('Evening, Mags. {n} calls on the board. Rain all night.', { n })}`, 3.2); }
 }
 function travelMinutes(job) { const sh = save.shift, d = Math.hypot(job.pos.x - sh.van.x, job.pos.y - sh.van.y); return Math.round((8 + d * 0.045) * (save.owned.engine ? 0.67 : 1)); }
@@ -3832,19 +3877,20 @@ function updateTravel(dt) {
   sh.clock = T.clock0 + T.mins * smooth(k);
   if (k >= 1) { sh.van = Object.assign({}, T.to); G.travel = null; arrive(T.job); }
 }
-function arrive(job) {
-  const sh = save.shift; G.job = job; writeSave();
+function standAt(job, phase) {   // the current call, with Mags at its door (or at the van)
   const atVan = JOBS[job.type].at === 'van';
-  G.scene = atVan ? 'van' : 'street';
-  G.street = { phase: 'arrive', t: 0, door: 0, ex: job.legit === false ? 'shifty' : job.urgent ? 'worried' : 'worried', asked: [], revealed: [], decided: null, police: 0 };
+  G.job = job; G.scene = atVan ? 'van' : 'street';
+  G.street = { phase, t: 0, door: 0, ex: job.legit === false ? 'shifty' : job.urgent ? 'worried' : 'worried', asked: [], revealed: [], decided: null, police: 0 };
   if (!atVan) buildStreet(job);
+}
+function arrive(job) {
+  standAt(job, 'arrive'); writeSave();
   layout(); renderPanel(); syncGameplay();
-  SFX.play('van_door'); SFX.amb('rain', atVan ? 0.25 : 0.65);
+  SFX.play('van_door'); SFX.amb('rain', G.scene === 'van' ? 0.25 : 0.65);
   const line = job.say || defaultLine(job);
   after(0.5, () => { if (G.job === job) say(job, line, 0); });
   after(0.9, () => { if (G.job === job && G.street && G.street.phase === 'arrive') { G.street.phase = JOBS[job.type].entry || job.vicLockout ? 'check' : 'brief'; renderPanel(); } });
   if (job.urgent) toast(T('Urgent: the clock is ticking. {t} at the latest.', { t: fmtClock(job.deadline) }));
-  void sh;
 }
 // what a caller says at the door when the call has no line of its own (translated in place at boot)
 const DEFAULT_LINES = {
@@ -3900,7 +3946,7 @@ function startJobWork(job) {
   if (J.work === 'pick') Object.assign(opts, { tier: clamp(tier, 1, 4), easy, wafer: !!J.wafer, n: J.wafer ? (easy ? 4 : 5) : job.type === 'padlock' ? (easy ? 3 : Math.min(6, 3 + tier)) : undefined, label: job.antique ? ANTIQUES.find(a => a.id === job.antique).name.toUpperCase() : undefined });
   // the van's spares box keeps at least two hooks in the kit between jobs
   if (J.work === 'pick' && (save.tools.hook || 0) < 2 && !save.tools.deep && !save.tools.ti) { save.tools.hook = 2; save.wear.hook = Math.max(save.wear.hook || 0, 0.8); writeSave(); toast(T('Two spare hooks from the van\'s box.')); }
-  if (J.work === 'pick' && save.shift) save.shift.pickJobs = (save.shift.pickJobs || 0) + 1;
+  if (J.work === 'pick' && !openedCall()) countPickJob();
   if (J.work === 'copy') Object.assign(opts, { n: tier >= 3 ? 6 : 5, tol: tier >= 3 ? 0.4 : 0.45 });
   if (J.work === 'rekey') Object.assign(opts, { n: tier >= 3 ? 6 : 5, master: !!job.master });
   if (J.work === 'impress') Object.assign(opts, { n: tier >= 3 ? 6 : 5 });
@@ -3909,8 +3955,10 @@ function startJobWork(job) {
   startWork(J.work, opts);
   SFX.amb('rain', JOBS[job.type].at === 'van' ? 0.15 : 0.3);
 }
+function countPickJob() { if (save.shift) save.shift.pickJobs = (save.shift.pickJobs || 0) + 1; }
 function afterWork(job, w) {
   const ok = w.result && w.result.ok;
+  if (openedCall()) { if (w.kind === 'pick') countPickJob(); if (save.shift) save.shift.van = Object.assign({}, job.pos); }   // worked to its end it counts, the van stands at its door
   W_ = null; G.scene = JOBS[job.type].at === 'van' ? 'van' : 'street';
   const S = G.street; S.phase = ok ? 'done' : 'failed'; S.t = 0; S.ex = ok ? (job.legit === false ? 'shifty' : 'happy') : 'sad';
   layout(); renderPanel();
@@ -3967,9 +4015,10 @@ function goalLine() {
   const need = nx.at - save.rep, d = DISTRICTS.find(x => x.rank === rk + 1);
   return `<p class="ps" style="margin-top:8px">${d ? T('Next: <b>{r}</b> in {n} rep \u00B7 opens {d}.', { r: nx.name, n: need, d: d.name }) : T('Next: <b>{r}</b> in {n} rep.', { r: nx.name, n: need })}</p>`;
 }
+function closeShift() { save.shiftsDone++; save.shiftIdx++; save.shift = null; writeSave(); }
 function endShift() {
   const sh = save.shift; if (!sh) { showMenu(); return; }
-  save.shiftsDone++; save.shiftIdx++; save.shift = null; writeSave();
+  closeShift();
   const ev = upcomingEvent(today()), regs = Object.keys(CHAPTERS).filter(k => CHAPTERS[k][save.story[k] || 0] && save.story.last[k] === sh.date);
   showSheet(`<h2>${T('End of shift')}</h2><p>${T('The rain eases. The van smells of coffee and brass filings.')}</p>
     <div class="pc"><div class="kv">${T('Calls taken')}<b>${sh.done.length}</b></div><div class="kv">${T('Earned')}<b class="${sh.earned >= 0 ? 'g' : 'r'}">${money(sh.earned)}</b></div><div class="kv">${T('Reputation')}<b class="${sh.repGain >= 0 ? 'g' : 'r'}">${sh.repGain >= 0 ? '+' : ''}${sh.repGain}</b></div><div class="kv">${T('Rank')}<b>${RANKS[rankIdx()].name}</b></div></div>
@@ -4043,11 +4092,11 @@ function mapPanel() {
       </div><div class="foot"><button class="btn amber" id="mpGo">${ICON.car}${T('Take the call')}</button></div>` : '';
   return `<div class="pc"><div class="ph">${T('Night shift \u00B7 {t}', { t: fmtClock(sh.clock) })}</div><p class="ps">${T('{n} done \u00B7 {m} earned', { n: sh.done.length, m: money(sh.earned) })}${nx ? ' \u00B7 ' + T('{r} in {n} rep', { r: nx.name, n: nx.at - save.rep }) : ''}</p></div>
     <div class="jobs">${cards || '<p class="ps">' + T('The radio is quiet.') + '</p>'}</div>${detail}
-    <div class="row"><button class="btn ghost small" id="mpShop">${esc(tr('shop'))}</button><button class="btn ghost small" id="mpEnd">${T('Head home')}</button></div>`;
+    <div class="row"><button class="btn ghost small" id="mpShop">${esc(tr('shop'))}</button><button class="btn ghost small" id="mpEnd">${T('Head home')}</button><button class="btn ghost small" id="mpMenu">${tr('menu')}</button></div>`;
 }
 function bindMapPanel(P) {
   for (const el of P.querySelectorAll('.jobcard')) el.onclick = () => { SFX.click(); G.sel = +el.dataset.id; renderPanel(); };
-  bindBtns(P, { '#mpGo': () => { const j = save.shift.board.find(x => x.id === G.sel); if (j) takeJob(j); }, '#mpShop': () => showShop(), '#mpEnd': () => endShift() });
+  bindBtns(P, { '#mpGo': () => { const j = save.shift.board.find(x => x.id === G.sel); if (j) takeJob(j); }, '#mpShop': () => showShop(), '#mpEnd': () => endShift(), '#mpMenu': () => showMenu() });
 }
 function streetPanel() {
   const job = G.job, S = G.street; if (!job || !S) return '';
@@ -4132,7 +4181,7 @@ function finishTutorial() {
   save.tutorial = true; writeSave(); G.tut = null; hideTutHand(); hideHint();
   toast(tr('tutDone'), 3.2); G.mode = 'career'; startShift();
 }
-function skipTutorial() { if (G.mode !== 'tutorial') return; save.tutorial = true; writeSave(); G.tut = null; hideTutHand(); hideHint(); W_ = null; G.mode = 'career'; startShift(); }
+function skipTutorial() { if (G.mode !== 'tutorial') return; save.tutorial = true; writeSave(); G.tut = null; hideTutHand(); hideHint(); W_ = null; openGame(); }
 function positionTutHand() {
   const h = $('tutHand'), T = G.tut; if (!T || !W_ || G.sheet || G.paused) { hideTutHand(); return; }
   let x = null, y = null, cls = '';
@@ -4699,6 +4748,7 @@ function walkAway(w) {
   if (!w || w.done) return;
   SFX.play('cloth');
   if (G.mode === 'daily' || G.mode === 'practice' || G.mode === 'tutorial') { w.done = true; w.result = { ok: false, walked: true }; stopAllLoops(); if (G.mode === 'daily') { W_ = null; showMenu(); } else if (G.mode === 'tutorial') skipTutorial(); else showPracticeResult(w); return; }
+  if (openedCall()) { stopAllLoops(); goMap(false); return; }
   finishWork(false, { walked: true });
 }
 function magsReact(e) { if (W_) W_.ui.mags = { e, t: 0 }; }
@@ -6578,7 +6628,7 @@ function pauseGame() {
 }
 function resumeGame() { G.paused = false; hideSheet(); lastFrameT = performance.now(); SFX.duck(0, 10); }
 // Start over: an in-game confirmation from the pause sheet; Yes erases the progress in place (no reload) and keeps sound
-// and screen shake, then the game opens on the menu as on boot. Cancel (or Escape) goes back to where it came from.
+// and screen shake, then the game opens as on boot. Cancel (or Escape) goes back to where it came from.
 function showStartOver() {
   G.startOver = { from: G.paused ? 'pause' : G.sheet ? 'sheet' : null };
   showSheet(`<h2>${tr('startOverQ')}</h2><p>${tr('startOverNote')}</p><div class="btns"><button class="btn red" id="soYes">${tr('startOverYes')}</button><button class="btn ghost" id="soNo">${tr('cancel')}</button></div>`, 'small');
@@ -6596,7 +6646,7 @@ function restartWith(s) {
   if (G.paused) { G.paused = false; SFX.duck(0, 10); }
   hideSheet();
   adoptSave(s); writeSave(); applyMute(); refreshHud();
-  if (!save.tutorial) startTutorial(); else showMenu();
+  openGame();
   syncGameplay();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
@@ -6609,7 +6659,7 @@ function onLateSdk() {
 function quitToMenu() {
   const w = W_; W_ = null; hideHint(); hideTutHand();
   if (G.mode === 'tutorial') { save.tutorial = true; writeSave(); G.tut = null; }
-  if (G.mode === 'career' && w && w.opts.job) { afterWork(w.opts.job, Object.assign(w, { result: { ok: false } })); return; }
+  if (G.mode === 'career' && w && w.opts.job && !openedCall()) { afterWork(w.opts.job, Object.assign(w, { result: { ok: false } })); return; }
   showMenu();
 }
 let lastFrameT = performance.now(), acc = 0, gameTime = 0;
@@ -6848,8 +6898,8 @@ async function boot() {
   loadingDone();
   initRain();
   if (QS.get('practice')) launchPractice(QS.get('practice'));
-  else if (!save.tutorial && !QS.has('menu')) startTutorial();
-  else showMenu();
+  else if (QS.has('menu')) showMenu();
+  else openGame();
   cv.focus();
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.PT = {

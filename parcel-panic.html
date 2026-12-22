@@ -700,7 +700,7 @@ function makeManifest(cfg) {
 // =====================================================================
 let S = null;
 const game = { panel: null, paused: false, time: 0, hidden: false, bot: false };
-function startShift(cfg) {
+function startShift(cfg, opening) {
   if (!D || D.index !== cfg.depot) buildDepot(cfg.depot);
   for (const j of D.juncs) { j.state = 0; j.ang = outAngle(j, 0); j.av = 0; j.flash = 0; j.pop = 0; }
   // Trucks arrive part-loaded so the first full-truck send-off comes early (on Day 1 with the very first delivery).
@@ -725,11 +725,19 @@ function startShift(cfg) {
   shiftBanner(cfg);
   Snd.play('start');
   staticDirty = true;
-  // Things the player has never seen get a short card before the belts start.
+  // Things the player has never seen get a short card before the belts start; the shift the game opens on says it in passing.
   const intros = [];
   if (cfg.mode === 'career' && cfg.depot > 0 && !save.seen['depot' + cfg.depot]) intros.push({ kind: 'depot', depot: cfg.depot });
   for (const k of MIX_ORDER) if ((cfg.mix[k] || 0) > 0 && !save.seen[k]) intros.push({ kind: 'type', type: k });
-  if (intros.length) openPanel('intro', { list: intros, i: 0 });
+  if (intros.length && opening) {
+    const n = introInfo(intros[intros.length - 1]);
+    save.seen[n.key] = true;
+    FX.banners.length = 0; banner('NEW: ' + n.name.toUpperCase(), n.text, C.gold, 7, true);
+  } else if (intros.length) openPanel('intro', { list: intros, i: 0 });
+}
+function introInfo(it) {
+  if (it.kind === 'depot') { const dep = DEPOTS[it.depot]; return { key: 'depot' + it.depot, title: 'NEW DEPOT!', name: dep.name, text: `${dep.blurb}. Bigger network, bigger paycheck!` }; }
+  const info = TYPE_INFO[it.type]; return { key: it.type, title: 'NEW PARCEL!', name: info.title, text: info.text };
 }
 function shiftBanner(cfg) {
   const dep = DEPOTS[cfg.depot];
@@ -861,7 +869,7 @@ function simStep(dt) {
       due: m.type === 'express' ? S.t + S.expressTime : 0, late: false, edge: -1, d: 0, hop: 0, pop: 1, wob: Math.random() * 6 };
     if (m.type === 'express') S.expressTotal++;
     S.pile.push(p);
-    if (m.rush) { S.rushT = 2.4; Snd.play('rush'); banner('RUSH!', 'Parcels incoming', '#ff8a3d', 1.4, true); }
+    if (m.rush) { S.rushT = 2.4; Snd.play('rush'); banner('RUSH!', '', '#ff8a3d', 1.4, true); }
   }
   // feed the inbound belt
   S.release -= sdt;
@@ -2569,6 +2577,10 @@ function drawOverlays(c) {
       const px = fitText(c, b.text, W * 0.8, 28 * U, 900);
       text(c, b.text, 2 * U, 4 * U, px, 'rgba(10,20,18,0.45)', 'center', 900);
       textO(c, b.text, 0, 0, px, b.color, 'rgba(20,30,28,0.92)', 7 * U);
+      if (b.sub) {
+        const sp = Math.max(12, 14 * U);
+        wrap(c, b.sub, Math.min(W * 0.82, 380 * U), sp).forEach((l, i) => textO(c, l, 0, px * 0.95 + i * sp * 1.35, sp, '#f4ead2', 'rgba(20,30,28,0.92)', 4 * U));
+      }
     } else {
       c.translate(cx, cy); c.scale(sc, sc);
       const px = fitText(c, b.text, W * 0.82, 48 * U, 900);
@@ -2735,7 +2747,7 @@ function ribbon(c, cx, y, w, label, col, colDk) {
   text(c, label, cx, y + h / 2 + 3 * U, px, 'rgba(0,0,0,0.25)', 'center', 900);
   textO(c, label, cx, y + h / 2 + 1, px, '#ffffff', darken(col, 0.45), 4 * U);
 }
-// Soft light rays (behind stars / the logo), painted once and spun.
+// Soft light rays (behind the stars), painted once and spun.
 function raysSprite(col) {
   const k = view.dpr;
   return sprite(`rays|${col}|${k}`, 240, 240, k, c => {
@@ -2749,107 +2761,19 @@ function raysSprite(col) {
     circ(c, 0, 0, 70); c.fillStyle = g2; c.fill();
   });
 }
-// The PARCEL PANIC logo: extruded, outlined, gradient letters with a gloss, painted once per size.
-function logoSprite(lines, size) {
-  const d = view.dpr, key = `logo|${lines}|${Math.round(size)}|${d}`;
-  let s = SPR.get(key);
-  if (s) return s;
-  const words = lines === 2 ? [['PARCEL'], ['PANIC']] : [['PARCEL', 'PANIC']];
-  const g0 = makeCanvas(4, 4).getContext('2d'); g0.font = fnt(size, 900);
-  const sp = g0.measureText(' ').width * 0.8, lh = size * 0.98, depth = Math.max(4, size * 0.09);
-  const lineW = ln => ln.reduce((n, w, i) => n + g0.measureText(w).width + (i ? sp : 0), 0);
-  const maxW = Math.max(...words.map(lineW)), pad = size * 0.32;
-  const W = maxW + pad * 2, H = words.length * lh + depth + pad * 2;
-  const cv = makeCanvas(W * d, H * d), c = cv.getContext('2d');
-  c.setTransform(d, 0, 0, d, 0, 0); c.font = fnt(size, 900); c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-  const runs = [];
-  words.forEach((ln, li) => { let x = (W - lineW(ln)) / 2; for (const w of ln) { const ww = c.measureText(w).width; runs.push({ w, x, y: pad + lh * 0.5 + li * lh, ww }); x += ww + sp; } });
-  c.save(); c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = size * 0.2; c.shadowOffsetY = size * 0.1;
-  for (const r of runs) { c.fillStyle = '#0c1f19'; c.fillText(r.w, r.x + depth * 0.3, r.y + depth); }
-  c.restore();
-  for (let k2 = depth; k2 > 0; k2 -= 1) for (const r of runs) { const t = k2 / depth; c.fillStyle = r.w === 'PANIC' ? mix('#a83a12', '#5e1c06', t) : mix('#a8822a', '#5a4010', t); c.fillText(r.w, r.x + k2 * 0.3, r.y + k2); }
-  for (const r of runs) { c.lineWidth = size * 0.16; c.strokeStyle = '#11261f'; c.strokeText(r.w, r.x, r.y); }
-  for (const r of runs) { c.lineWidth = size * 0.075; c.strokeStyle = r.w === 'PANIC' ? '#8a300e' : '#8c6614'; c.strokeText(r.w, r.x, r.y); }
-  const lay = makeCanvas(W * d, H * d), lc = lay.getContext('2d');
-  lc.setTransform(d, 0, 0, d, 0, 0); lc.font = c.font; lc.textAlign = 'left'; lc.textBaseline = 'middle';
-  for (const r of runs) {
-    const gr = lc.createLinearGradient(0, r.y - size * 0.45, 0, r.y + size * 0.45);
-    const cols = r.w === 'PANIC' ? ['#ffd65e', '#ff8f2e', '#e84a20'] : ['#fffdf2', '#ffeaa8', '#ffc443'];
-    gr.addColorStop(0, cols[0]); gr.addColorStop(0.5, cols[1]); gr.addColorStop(1, cols[2]);
-    lc.fillStyle = gr; lc.fillText(r.w, r.x, r.y);
-  }
-  lc.globalCompositeOperation = 'source-atop';
-  for (const r of runs) { const gl = lc.createLinearGradient(0, r.y - size * 0.45, 0, r.y); gl.addColorStop(0, 'rgba(255,255,255,0.6)'); gl.addColorStop(1, 'rgba(255,255,255,0.05)'); lc.fillStyle = gl; lc.fillRect(r.x - 4, r.y - size * 0.6, r.ww + 8, size * 0.56); }
-  c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(lay, 0, 0); c.setTransform(d, 0, 0, d, 0, 0);
-  const f = runs[0], l = runs[runs.length - 1];
-  c.fillStyle = '#ffffff'; sparklePath(c, f.x + size * 0.16, f.y - size * 0.34, size * 0.12); c.fill();
-  c.fillStyle = '#fff4c2'; sparklePath(c, l.x + l.ww - size * 0.1, l.y - size * 0.33, size * 0.09); c.fill();
-  s = { cv, w: W, h: H }; SPR.set(key, s);
-  return s;
-}
 function drawPanels(c) {
   const P = game.panel;
   if (!P) return;
   setScreen(c);
-  const a = clamp(P.t / 0.25, 0, 1), title = P.kind === 'title';
-  c.fillStyle = `rgba(8,18,16,${(title ? 0.3 : 0.5) * a})`; c.fillRect(0, 0, view.W, view.H);
-  c.globalAlpha = a * (title ? 0.85 : 0.7); c.drawImage(vignetteSprite('#050c0a'), 0, 0, view.W, view.H); c.globalAlpha = 1;
+  const a = clamp(P.t / 0.25, 0, 1);
+  c.fillStyle = `rgba(8,18,16,${0.5 * a})`; c.fillRect(0, 0, view.W, view.H);
+  c.globalAlpha = a * 0.7; c.drawImage(vignetteSprite('#050c0a'), 0, 0, view.W, view.H); c.globalAlpha = 1;
   c.save();
   if (P.kind === 'pause') drawPausePanel(c);
   else if (P.kind === 'results') drawResultsPanel(c, P.data);
   else if (P.kind === 'workshop') drawWorkshop(c);
   else if (P.kind === 'intro') drawIntroPanel(c, P.data);
-  else if (title) drawTitlePanel(c, P.data);
   c.restore();
-}
-// Title screen over the live depot: logo, a few bobbing parcels, PLAY.
-function openTitle() { const after = game.panel; FX.banners.length = 0; openPanel('title', { after }); }
-function drawTitlePanel(c, d) {
-  const U = view.U, W = view.W, H = view.H, t = game.panel.t, port = view.portrait;
-  const two = port || W < 640, size = Math.min((two ? 62 : 70) * U, W * (two ? 0.17 : 0.085));
-  const logo = logoSprite(two ? 2 : 1, size);
-  const lw = logo.w, lh = logo.h, cy = H * (port ? 0.3 : 0.31);
-  // rays behind the logo
-  c.save(); c.translate(W / 2, cy); c.rotate(game.time * 0.12); c.globalAlpha = 0.5 * clamp(t / 0.5, 0, 1);
-  const rs = Math.max(lw, lh) * 1.25 / 240; blit(c, raysSprite('#fff1b8'), 0, 0, rs); c.restore(); c.globalAlpha = 1;
-  const drop = t < 0.6 ? easeOutBack(t / 0.6) : 1, bob = Math.sin(game.time * 1.8) * 4 * U;
-  c.save(); c.translate(W / 2, cy - (1 - drop) * H * 0.3 + bob); c.rotate(-0.025);
-  c.drawImage(logo.cv, -lw / 2, -lh / 2, lw, lh);
-  c.restore();
-  // three parcels hopping in a row under the logo
-  const py = cy + lh * 0.5 + 34 * U, dens = 1.15 * U * view.dpr * 1.25;
-  [1, 0, 2].forEach((dest, i) => {
-    const k = clamp((t - 0.35 - i * 0.12) / 0.4, 0, 1), hop = Math.abs(Math.sin(game.time * 3 + i * 1.3)) * 7 * U;
-    if (k <= 0) return;
-    const p = { dest, type: 'normal', revealed: true, id: i, pop: 0 };
-    c.save(); c.translate(W / 2 + (i - 1) * 58 * U, py - hop); c.scale(easeOutBack(k), easeOutBack(k));
-    drawParcel(c, 0, 0, p, 1.15 * U, hop, dens);
-    c.restore();
-  });
-  const tag = 'Flip the switches. Sort every parcel. Beat the rush!';
-  const tp = fitText(c, tag, W - 40 * U, 15 * U, 800);
-  c.globalAlpha = clamp((t - 0.5) / 0.3, 0, 1);
-  text(c, tag, W / 2, py + 44 * U + 1.5 * U, tp, 'rgba(0,0,0,0.45)', 'center', 800);
-  text(c, tag, W / 2, py + 44 * U, tp, '#fff4dc', 'center', 800);
-  c.globalAlpha = 1;
-  // PLAY
-  const bw = Math.min(W - 60 * U, 280 * U), bh = 66 * U, by = Math.min(H - view.safe.b - bh - (save.maxDay >= 2 ? 70 : 24) * U, py + 76 * U);
-  const pk = clamp((t - 0.55) / 0.35, 0, 1), pulse = 1 + Math.sin(game.time * 4) * 0.03;
-  if (pk > 0) {
-    c.save(); c.translate(W / 2, by + bh / 2); c.scale(easeOutBack(pk) * pulse, easeOutBack(pk) * pulse); c.translate(-W / 2, -(by + bh / 2));
-    const dep = DEPOTS[S.cfg.depot], sub = S.cfg.mode === 'daily' ? 'DAILY RUSH' : `DAY ${S.cfg.day} \u00B7 ${dep.name}`;
-    button(c, 'play', W / 2 - bw / 2, by, bw, bh, { style: 'green', label: 'PLAY', size: 26 * U, icon: iconPlay, primary: true, r: 20 * U }, () => {
-      Snd.play('start');
-      if (d.after) { game.panel = d.after; game.panel.t = 0; } else { closePanel(); if (S) shiftBanner(S.cfg); }
-    });
-    c.restore();
-    label(c, sub, W / 2, by + bh + 14 * U, 13 * U, 'rgba(244,234,210,0.9)', 'center', 800, 'rgba(0,0,0,0.45)', 3 * U);
-    if (save.maxDay >= 2) {
-      const info = dailyInfo(), done = save.daily.lastKey === info.key, dw = Math.min(W - 60 * U, 250 * U);
-      button(c, 'tdaily', W / 2 - dw / 2, by + bh + 30 * U, dw, 42 * U, { style: done ? 'cream' : 'gold', label: `DAILY RUSH`, size: 14 * U, icon: iconSun, badge: !done, key: 'KeyD' },
-        () => { closePanel(); startShift(dailyConfig()); });
-    }
-  }
 }
 function drawPausePanel(c) {
   const U = view.U, w = Math.min(view.W - 24 * U, 380 * U), h = 340 * U;
@@ -3056,11 +2980,9 @@ function drawIntroPanel(c, d) {
   const U = view.U, it = d.list[d.i];
   const w = Math.min(view.W - 24 * U, 400 * U), h = 330 * U;
   const b = panelBox(c, w, h), cx = b.x + w / 2;
-  let title, body, sub;
-  if (it.kind === 'depot') { const dep = DEPOTS[it.depot]; title = 'NEW DEPOT!'; sub = dep.name; body = `${dep.blurb}. Bigger network, bigger paycheck!`; }
-  else { const info = TYPE_INFO[it.type]; title = 'NEW PARCEL!'; sub = info.title; body = info.text; }
-  ribbon(c, cx, b.y - 14 * U, w * 0.7, title, '#7a5cc9', '#553b9c');
-  text(c, sub, cx, b.y + 50 * U, 22 * U, C.ink, 'center', 900);
+  const info = introInfo(it);
+  ribbon(c, cx, b.y - 14 * U, w * 0.7, info.title, '#7a5cc9', '#553b9c');
+  text(c, info.name, cx, b.y + 50 * U, 22 * U, C.ink, 'center', 900);
   // illustration
   const iy = b.y + 130 * U;
   c.save(); c.translate(cx, iy); c.rotate(game.time * 0.3); blit(c, raysSprite('#ffd24a'), 0, 0, 150 * U / 240); c.restore();
@@ -3085,10 +3007,10 @@ function drawIntroPanel(c, d) {
     dep.T.forEach((p, i) => { rr(c, p[0], p[1] - 30, 140, 60, 12); c.fillStyle = DEST[i].color; c.fill(); });
     c.restore();
   }
-  const lines = wrap(c, body, w - 50 * U, 15 * U);
+  const lines = wrap(c, info.text, w - 50 * U, 15 * U);
   lines.forEach((l, i) => text(c, l, cx, b.y + 210 * U + i * 21 * U, 15 * U, C.ink2, 'center', 800));
   button(c, 'gotit', cx - 110 * U, b.y + h - 66 * U, 220 * U, 50 * U, { style: 'green', label: 'GOT IT \u25B6', size: 17 * U, primary: true }, () => {
-    if (it.kind === 'depot') save.seen['depot' + it.depot] = true; else save.seen[it.type] = true;
+    save.seen[info.key] = true;
     writeSave(); Snd.play('click');
     if (d.i + 1 < d.list.length) { d.i++; game.panel.t = 0; } else { closePanel(); if (S) shiftBanner(S.cfg); }
   });
@@ -3295,7 +3217,7 @@ function update(dt) {
       if (game.bot && S.status === 'play') botStep();
       simStep(dt);
       beltPhase += S.cfg.speed * dt * (S.status === 'play' ? S.ts : 0.25);
-    } else if (game.panel.kind === 'results' || game.panel.kind === 'workshop' || game.panel.kind === 'title') {
+    } else if (game.panel.kind === 'results' || game.panel.kind === 'workshop') {
       updateBelts(dt * 0.2, true); beltPhase += S.cfg.speed * dt * 0.2;
     }
   }
@@ -3393,8 +3315,7 @@ async function boot() {
   loadSave();
   booted = true;
   Snd.applyMute();
-  startShift(careerConfig(save.day));
-  openTitle();
+  startShift(careerConfig(save.day), true);
   hud.coinShown = save.coins;
   sdkCall(sdk => sdk.game.loadingStop());
   lastT = performance.now(); acc = 0;

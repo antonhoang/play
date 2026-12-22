@@ -58,7 +58,7 @@
 </script>
 <style>
 /* UI kit: comic book. One ink colour outlines every panel, button and character; flat bright inks with halftone dots;
-   Bangers for lettering (titles, stamps, buttons), Fredoka for running text, Comic Neue for speech bubbles. */
+   Bangers for lettering (logo, stamps, buttons), Fredoka for running text, Comic Neue for speech bubbles. */
 :root{
   --sat:env(safe-area-inset-top,0px); --sar:env(safe-area-inset-right,0px); --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px);
   --ink:#231a33; --ink2:#4b3f63; --paper:#fffdf7; --news:#f4f1ea; --red:#e8392f; --redD:#a8211b; --yellow:#ffd23f; --yellowD:#e0a800;
@@ -87,7 +87,6 @@ button{font-family:var(--letter);cursor:pointer;-webkit-tap-highlight-color:tran
 .btn.red{background:var(--red)} .btn.teal{background:var(--teal)} .btn.blue{background:var(--blue)} .btn.green{background:var(--green)}
 .btn.white{background:var(--paper);color:var(--ink);text-shadow:none}
 .btn.small{min-height:40px;font-size:20px;padding:4px 14px 2px;border-radius:11px}
-.btn.big{min-height:74px;font-size:44px;padding:8px 46px 4px;border-radius:20px;box-shadow:0 7px 0 var(--ink)}
 .btn[disabled]{filter:grayscale(.85);opacity:.7;cursor:default}
 .btn .sub{font-family:var(--font);font-size:14px;text-shadow:none;font-weight:600}
 /* screens */
@@ -101,11 +100,8 @@ button{font-family:var(--letter);cursor:pointer;-webkit-tap-highlight-color:tran
 .panel p{font-size:17px;line-height:1.35;margin:8px 0}
 .col{display:flex;flex-direction:column;gap:12px;align-items:stretch;margin-top:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
-/* title */
-#scrTitle{flex-direction:column;justify-content:flex-end;gap:14px;padding-bottom:calc(9vh + var(--sab));pointer-events:none}
-#scrTitle .zoom{display:flex;flex-direction:column;align-items:center;gap:14px;pointer-events:auto}
-#titleMore{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-#titleTag{font-family:var(--bubble);font-weight:700;font-size:19px;background:var(--paper);border:3px solid var(--ink);border-radius:18px;padding:5px 16px;box-shadow:3px 3px 0 var(--ink)}
+/* case board: the ways on to the daily crowd and the mugshots */
+#boardMore{margin-bottom:14px}
 /* toast */
 #toast{position:fixed;left:50%;top:calc(64px + var(--sat));transform:translateX(-50%) translateY(-20px);opacity:0;transition:all .25s;z-index:30;pointer-events:none;
   background:var(--paper);border:3px solid var(--ink);border-radius:16px;padding:7px 16px;font-family:var(--bubble);font-weight:700;font-size:18px;box-shadow:4px 4px 0 var(--ink);max-width:88vw;text-align:center}
@@ -195,15 +191,6 @@ button{font-family:var(--letter);cursor:pointer;-webkit-tap-highlight-color:tran
   <button class="ib hidden" id="bPause" aria-label="Menu"></button>
 </div>
 <div id="ui">
-  <div id="scrTitle" class="screen hidden"><div class="zoom">
-    <div id="titleTag"></div>
-    <button class="btn big red" id="tPlay">Play</button>
-    <div id="titleMore">
-      <button class="btn small teal" id="tBoard">Case board</button>
-      <button class="btn small blue" id="tDaily">Daily crowd</button>
-      <button class="btn small white" id="tAlbum">Mugshots</button>
-    </div>
-  </div></div>
   <div id="scrBoard" class="screen hidden"><button class="btn small white backbtn zoom" data-back>Back</button><div id="board"><div id="boardIn" class="zoom"></div></div></div>
   <div id="scrAlbum" class="screen hidden" style="padding:0;align-items:stretch;justify-content:stretch;background:#5b6b8c"><button class="btn small white backbtn zoom" data-back>Back</button><div id="board2" style="position:absolute;inset:0;overflow:auto;touch-action:pan-y"><div id="albumIn" class="zoom" style="padding:calc(64px + var(--sat)) 14px calc(24px + var(--sab))"></div></div></div>
   <div id="scrPaper" class="screen hidden"><div class="zoom"><div class="paper" id="paper"></div></div></div>
@@ -371,9 +358,6 @@ const I18N = {
     "Pick a cover": "Elige un disfraz",
     "Thieves at {place} are used to {who}. Anything else makes them jumpy: they strike later and faster.": "En {place} los ladrones est\u00E1n acostumbrados a {who}. Cualquier otra cosa los pone nerviosos: act\u00FAan m\u00E1s tarde y m\u00E1s r\u00E1pido.",
     "Back": "Volver",
-    "Watch the crowd. Rewind. Catch them in the act.": "Observa a la multitud. Rebobina. Atr\u00E1palos en el acto.",
-    "Play": "Jugar",
-    "Continue": "Continuar",
     "The Magpie file": "El expediente Urraca",
     "Every gang in town answers to someone. Bust the gangs, one place at a time.": "Cada banda de la ciudad responde a alguien. Desarma las bandas, un lugar a la vez.",
     "Bust the last gang to open": "Atrapa a la banda anterior para abrir",
@@ -688,9 +672,6 @@ const I18N = {
     "Pick a cover": "Escolha um disfarce",
     "Thieves at {place} are used to {who}. Anything else makes them jumpy: they strike later and faster.": "Em {place} os ladr\u00F5es est\u00E3o acostumados com {who}. Qualquer outra coisa os deixa nervosos: agem mais tarde e mais r\u00E1pido.",
     "Back": "Voltar",
-    "Watch the crowd. Rewind. Catch them in the act.": "Observe a multid\u00E3o. Rebobine. Pegue em flagrante.",
-    "Play": "Jogar",
-    "Continue": "Continuar",
     "The Magpie file": "O dossi\u00EA Pega",
     "Every gang in town answers to someone. Bust the gangs, one place at a time.": "Cada gangue da cidade responde a algu\u00E9m. Desmonte as gangues, um lugar de cada vez.",
     "Bust the last gang to open": "Desmonte a gangue anterior para abrir",
@@ -1116,11 +1097,12 @@ function migrateSave(s) {   // any stored version to the current shape; a broken
 function adoptSave(s) { const d = migrateSave(s); for (const k of Object.keys(save)) delete save[k]; Object.assign(save, d); saveLoaded = true; }
 function loadSave() { adoptSave(readSave()); }
 function writeSave() { if (NOSAVE || !saveLoaded) return; try { Store.set(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } }
+const badgeCount = c => [0, 1, 1, 2, 1, 2, 2, 3][count(c.b) & 7];
 // how far a save has got: solved cases first, then badges, mugshots, dailies, the tutorial
 function saveProgress(s) {
   if (!isObj(s)) return -1;
   let solved = 0, badges = 0;
-  if (isObj(s.cases)) for (const c of Object.values(s.cases)) if (isObj(c)) { if (count(c.b) & 1 || c.skip) solved++; badges += [0, 1, 1, 2, 1, 2, 2, 3][count(c.b) & 7]; }
+  if (isObj(s.cases)) for (const c of Object.values(s.cases)) if (isObj(c)) { if (count(c.b) & 1 || c.skip) solved++; badges += badgeCount(c); }
   const mugs = Array.isArray(s.mugs) ? s.mugs.length : 0, dailies = isObj(s.daily) ? Object.keys(s.daily).length : 0;
   return Math.min(solved, 99) * 1e9 + Math.min(badges, 999) * 1e6 + Math.min(mugs, 99) * 1e4 + Math.min(dailies, 999) * 10 + (s.tutorial ? 1 : 0);
 }
@@ -5001,12 +4983,12 @@ function drawLogo(g, x, y, w) {
 // 16. FLOW + SCREENS (case start, catches, strikes, closing time, the newspaper, the case board, mugshots, daily)
 // =====================================================================
 let screen = null, paused = false;
-const SCREENS = ['scrTitle', 'scrBoard', 'scrAlbum', 'scrPaper', 'scrDaily', 'scrCover', 'scrPause', 'scrStartOver'];
+const SCREENS = ['scrBoard', 'scrAlbum', 'scrPaper', 'scrDaily', 'scrCover', 'scrPause', 'scrStartOver'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   screen = id || null;
   const inCase = !!TL.C && !TL.attract && !screen;
-  $('bPause').classList.toggle('hidden', !(inCase || screen === 'scrTitle' || screen === 'scrBoard' || screen === 'scrAlbum'));
+  $('bPause').classList.toggle('hidden', !(inCase || screen === 'scrBoard' || screen === 'scrAlbum'));
   $('bMute').classList.toggle('hidden', false);
   cv.classList.toggle('arrow', !!screen);
   syncGameplay();
@@ -5028,7 +5010,7 @@ function startCase(def, o = {}) {
     C, W: C.W, snaps: [C.W.S.slice()], head: 0, ph: 0, lastPh: 0, playing: false, slow: false, scrubbing: false,
     filmMax: def.film + (o.extraFilm || 0), used: 0, strikes: 0, caught: [], caughtSet: new Set(), caughtAt: {}, thumbs: [], cues: buildCues(C), wrong: [], panel: null,
     closing: false, mode: o.mode || 'case', daily: o.daily || null, state: 'intro', stateT: 0, sniffUsed: false, sniff: null, tip: null, adFilmUsed: false, adTipUsed: false,
-    attract: false, lastPanel: null, unlock: unlocksFor(def), locks: { play: false, slow: false, live: false, strip: false }, slowVersion: !!o.slow, hideActor: -1, tipBag: -1, endT: 0, result: null,
+    attract: false, lastPanel: null, unlock: unlocksFor(def), locks: { play: false, slow: false, live: false, strip: false }, slowVersion: !!o.slow, hideActor: -1, tipBag: -1, endT: 0, result: null, counted: false,
   });
   TL.film = TL.filmMax;
   TL.soundMarks = TL.unlock.sound;
@@ -5042,12 +5024,20 @@ function startCase(def, o = {}) {
   ensureBg();
   SFX.ambAll(Object.assign({}, C.place.amb || {}, def.rain ? { rain: 0.8, market: 0.2 } : {}), 1.5);
   try { if (SFX.on) SK.reverb(C.place.reverb || 'outdoor'); } catch (e) { /* ignore */ }
-  save.stats.played++; const cs = save.cases[def.id] || (save.cases[def.id] = { b: 0, tries: 0, wins: 0, skip: false }); if (!def.daily) cs.tries++; writeSave();
   paused = false; showScreen(null);
   const intro = { lens2: 'New: a bigger, sharper lens. Look closer at anyone.', dog: 'New partner: *Biscuit*! Tap him once per case to sniff out who holds the goods.', sound: 'New: the film strip marks suspicious sounds (zips, rustles) with *blue dots*.' }[def.intro];
-  if (intro && !save.seen['intro_' + def.intro]) { save.seen['intro_' + def.intro] = 1; writeSave(); setTimeout(() => { if (TL.C === C) coach(T(intro), 7); }, 1600); }
+  if (intro && !save.seen['intro_' + def.intro]) setTimeout(() => { if (TL.C === C) coach(T(intro), 7); }, 1600);
   else if (o.cover) setTimeout(() => { if (TL.C === C) coach(o.jumpy ? T('They noticed your cover. Expect them later and quicker.') : T('Nobody looks twice at you. Good cover.'), 4); }, 1600);
   cv.focus();
+}
+// the player's first act in the case, or its end: only now the save counts it as played (the game opens in a case by itself)
+function countCase() {
+  if (TL.counted) return;
+  TL.counted = true;
+  const def = TL.C.def, cs = save.cases[def.id] || (save.cases[def.id] = { b: 0, tries: 0, wins: 0, skip: false });
+  save.stats.played++; if (!def.daily) cs.tries++;
+  if (def.intro) save.seen['intro_' + def.intro] = 1;
+  writeSave();
 }
 function coach(text, sec) { HUD.coach = { text, t: 0, sec: sec || 0 }; }
 function onNotice(n) {
@@ -5106,6 +5096,7 @@ const ITEM_NAME = { purse: 'red purse', ypurse: 'yellow purse', gpurse: 'green p
 function endCase(win, why) {
   const C = TL.C, def = C.def;
   if (TL.state === 'won' || TL.state === 'lost') return;
+  countCase();
   TL.state = win ? 'won' : 'lost'; TL.playing = false;
   const allRed = win && TL.caught.length && TL.caught.every(c => c.kind === 'red');
   const sharp = win && TL.strikes === 0 && TL.used <= TL.filmMax / 2;
@@ -5194,6 +5185,14 @@ function openCase(def, o = {}) {
   if (un.covers && o.cover == null) return showCovers(def, o);
   startCase(def, o);
 }
+// Opening the game is opening a case: the first one not solved, then today's crowd, then the case with the fewest badges.
+// No disguise picker on the way: the player wears the cover last picked at the place, or the one that blends in.
+function openGame() {
+  const daily = CASES.every(caseDone) && !save.daily[localDate()] && todaysCrowd();
+  const def = daily ? daily.def : nextCaseDef(), covers = PLACE_COVERS[def.place];
+  const cover = unlocksFor(def).covers ? covers.find(k => k === save.cover[def.place]) || covers[0] : null;
+  startCase(def, Object.assign({ cover, jumpy: !!cover && cover !== covers[0] }, daily && daily.o));
+}
 function showCovers(def, o) {
   const opts = PLACE_COVERS[def.place].slice(), r = mulberry32(hashStr(def.id + (save.cases[def.id] ? save.cases[def.id].tries : 0)));
   for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
@@ -5210,7 +5209,7 @@ function showCovers(def, o) {
   $('covBack').onclick = () => { SFX.play('click'); showBoard(); };
   showScreen('scrCover');
 }
-// ---------- title (attract mode: the live square behind the logo) ----------
+// ---------- attract mode: the live square under the logo, behind the case board's screens ----------
 function startAttract() {
   const def = { id: 'attract', place: 'market', name: '', brief: '', crowd: 30, pigeons: 16, Tend: 9999, film: 0, crimes: [], daily: true };
   const C = buildCase(def, { seed: 7 });
@@ -5219,16 +5218,9 @@ function startAttract() {
   ensureBg();
   SFX.ambAll(C.place.amb || {}, 2);
 }
-function showTitle() {
-  if (!TL.attract) startAttract();
-  paused = false;
-  const first = !save.tutorial;
-  $('titleMore').classList.toggle('hidden', first);
-  $('titleTag').textContent = T('Watch the crowd. Rewind. Catch them in the act.');
-  $('tPlay').textContent = first ? T('Play') : T('Continue');
-  showScreen('scrTitle');
-}
-function nextCaseDef() { for (const d of CASES) { const c = save.cases[d.id]; if (!c || !((c.b & 1) || c.skip)) return d; } return CASES[CASES.length - 1]; }
+function caseDone(def) { const c = save.cases[def.id]; return !!c && ((c.b & 1) || c.skip); }
+// the first case not solved or skipped, else the one with the fewest badges (the last of equals)
+function nextCaseDef() { return CASES.find(d => !caseDone(d)) || CASES.reduce((a, d) => (badgeCount(save.cases[d.id]) <= badgeCount(save.cases[a.id]) ? d : a)); }
 // ---------- case board (corkboard of places and cases) ----------
 function placeUnlocked(pid) {
   const order = PLACE_ORDER; const k = order.indexOf(pid); if (k <= 0) return true;
@@ -5242,6 +5234,7 @@ function showBoard() {
   if (!TL.attract) startAttract();
   const el = $('boardIn');
   let h = '<div class="bhead"><h2>' + T('Case board') + '</h2></div>';
+  if (save.tutorial) h += '<div class="row" id="boardMore"><button class="btn small blue" id="bDaily">' + T('Daily crowd') + '</button><button class="btn small white" id="bAlbum">' + T('Mugshots') + '</button></div>';
   const bosses = PLACE_ORDER.map(pid => { const b = CASES.filter(c => c.place === pid && c.boss)[0]; return b && save.cases[b.id] && (save.cases[b.id].b & 1) ? b : null; });
   const last = [...bosses].reverse().find(Boolean);
   h += '<div class="file"><div class="ftitle">' + T('The Magpie file') + '</div><div class="feathers">' + bosses.map(b => '<span class="feather' + (b ? ' on' : '') + '"></span>').join('') + '</div><div class="clip">' + (last ? esc(T(STORY[last.id])) : T('Every gang in town answers to someone. Bust the gangs, one place at a time.')) + '</div></div><div class="places">';
@@ -5262,6 +5255,7 @@ function showBoard() {
   h += '</div>';
   el.innerHTML = '<canvas id="strings"></canvas>' + h;
   for (const b of el.querySelectorAll('[data-case]')) b.onclick = () => { SFX.play('click'); openCase(CASE_BY_ID[b.dataset.case]); };
+  if (save.tutorial) { $('bDaily').onclick = () => { SFX.play('click'); showDaily(); }; $('bAlbum').onclick = () => { SFX.play('click'); showAlbum(); }; }
   requestAnimationFrame(drawStrings);
   for (const c of el.querySelectorAll('[data-thumb]')) placeThumb(c, c.dataset.thumb);
   showScreen('scrBoard');
@@ -5338,7 +5332,8 @@ function dailyVariant(date, v) {
   return { id: 'daily', daily: true, place: pid, name: 'Daily crowd', brief: 'One thief in the crowd today. Find them.', crowd: 40, pigeons: 14, Tend: 50, film: 40, decoys: 2,
     crimes: [{ t: kind, spot: Math.floor(r() * 8), T: 12 + r() * 14, win: 1.0 + r() * 0.5, notice: 6 + r() * 8, item: items[Math.floor(r() * items.length)], tOpts: shiftyOpts(r), dOpts: shiftyOpts(r), vOpts: { kind: 'adult' }, quick: r() < 0.25 }] };
 }
-function playDaily() { const date = localDate(), def = dailyDef(date); openCase(def, { mode: 'daily', daily: date, seed: hashStr('rh-daily-' + date) + (def.seedV || 0) }); }
+function todaysCrowd() { const date = localDate(), def = dailyDef(date); return { def, o: { mode: 'daily', daily: date, seed: hashStr('rh-daily-' + date) + (def.seedV || 0) } }; }
+function playDaily() { const d = todaysCrowd(); openCase(d.def, d.o); }
 function showDaily() {
   const date = localDate(), d = save.daily[date];
   const days = Object.keys(save.daily).length;
@@ -5346,11 +5341,11 @@ function showDaily() {
     (d ? '<p><b>' + T('Today: solved with {f}s of film.', { f: d.film }) + '</b></p>' : '') + '<p class="note">' + T('Days played: {n}', { n: days }) + '</p>' +
     '<div class="col"><button class="btn red" id="dGo">' + (d ? T('Play again') : T('Play today')) + '</button><button class="btn white small" data-back>' + T('Back') + '</button></div>';
   $('dGo').onclick = () => { SFX.play('click'); playDaily(); };
-  for (const b of $('dailyPanel').querySelectorAll('[data-back]')) b.onclick = () => { SFX.play('click'); showTitle(); };
+  $('dailyPanel').querySelector('[data-back]').onclick = () => { SFX.play('click'); showBoard(); };
   showScreen('scrDaily');
 }
 // ---------- pause, start over ----------
-function pauseGame() { if (screen && screen !== 'scrTitle' && screen !== 'scrBoard' && screen !== 'scrAlbum') return; HUD.pauseFrom = screen; paused = true; TL.scrubbing = false; refreshMuteIcons(); $('pQuit').classList.toggle('hidden', !TL.C || TL.attract); showScreen('scrPause'); }
+function pauseGame() { if (screen && screen !== 'scrBoard' && screen !== 'scrAlbum') return; HUD.pauseFrom = screen; paused = true; TL.scrubbing = false; refreshMuteIcons(); $('pQuit').classList.toggle('hidden', !TL.C || TL.attract); showScreen('scrPause'); }
 function resumeGame() { paused = false; lastFrameT = performance.now(); const f = HUD.pauseFrom; HUD.pauseFrom = null; if (f) showScreen(f); else showScreen(null); }
 let soFrom = null;
 function showStartOver() {
@@ -5362,16 +5357,16 @@ function showStartOver() {
 }
 // swap in a whole new save and open the game as on boot: Start over, or a richer save that arrives with a late SDK
 function restartWith(s) {
-  paused = false; HUD.coach = null;
+  paused = false; HUD.coach = null; clearInput();
   adoptSave(s); writeSave(); applyMute();
-  TL.attract = false; TL.C = null;
-  boot2();
+  openGame();
 }
 function onLateSdk() {
   if (!saveLoaded) return;
   Platform.gameplay = false;
   const stored = readSave();
-  if (stored && saveProgress(stored) > saveProgress(save)) restartWith(stored); else { writeSave(); syncGameplay(); }
+  // a case of the late save waits in the menu when the menu was up (a hidden tab puts it up)
+  if (stored && saveProgress(stored) > saveProgress(save)) { const menu = paused; restartWith(stored); if (menu) pauseGame(); } else { writeSave(); syncGameplay(); }
 }
 const ICON_ON = '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#231a33"/><path d="M16 8.5c1.5 1 1.5 6 0 7M18.5 6c3 2.5 3 9.5 0 12" stroke="#231a33" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>';
 const ICON_OFF = '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="#231a33"/><path d="M16 9l5 6M21 9l-5 6" stroke="#e8392f" stroke-width="2.6" stroke-linecap="round"/></svg>';
@@ -5388,11 +5383,7 @@ function bindUI() {
   $('bPause').innerHTML = ICON_GEAR;
   $('bPause').onclick = () => { SFX.play('click'); pauseGame(); };
   $('bMute').onclick = () => { SFX.boot(); setMuted(!save.muted); SFX.play('click'); };
-  $('tPlay').onclick = () => { SFX.boot(); SFX.play('click'); openCase(nextCaseDef()); };
-  $('tBoard').onclick = () => { SFX.play('click'); showBoard(); };
-  $('tDaily').onclick = () => { SFX.play('click'); showDaily(); };
-  $('tAlbum').onclick = () => { SFX.play('click'); showAlbum(); };
-  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => { SFX.play('click'); showTitle(); };
+  for (const [id, to] of [['scrBoard', openGame], ['scrAlbum', showBoard]]) $(id).querySelector('[data-back]').onclick = () => { SFX.play('click'); to(); };
   $('pResume').onclick = () => { SFX.play('click'); resumeGame(); };
   $('pSound').onclick = () => { setMuted(!save.muted); SFX.play('click'); };
   $('pShake').onclick = () => { save.shake = !save.shake; writeSave(); refreshMuteIcons(); SFX.play('click'); };
@@ -5423,6 +5414,7 @@ function onDown(e) {
   HUD.ptr.touch = e.pointerType !== 'mouse'; HUD.ptr.x = x; HUD.ptr.y = y;
   if (TL.state === 'catch') { closePanel(); return; }
   if (TL.state !== 'play') return;
+  countCase();
   const b = hudButtonAt(x, y);
   if (b) { hudButton(b.k); return; }
   if (inStrip(y) && !TL.locks.strip) {
@@ -5579,6 +5571,7 @@ function onKey(e, down) {
   if (screen || !TL.C || TL.attract) { if (k === 'Enter' && screen === 'scrPaper') { const b = $('ppNext') || $('ppRetry'); if (b) b.click(); } return; }
   if (TL.state === 'catch' && (k === ' ' || k === 'Enter')) { closePanel(); return; }
   if (TL.state !== 'play') return;
+  countCase();
   if (k === ' ') { if (!TL.locks.strip) togglePlay(); return; }
   if ((k === 's' || k === 'S' || k === 'ArrowDown') && TL.unlock.slow) { toggleSlow(); return; }
   if ((k === 'l' || k === 'L' || k === 'End') && !TL.locks.strip) { scrubTo(headT()); TL.playing = true; return; }
@@ -5666,7 +5659,6 @@ function render() {
   if (!TL.C) { g.fillStyle = '#7fc6ef'; g.fillRect(0, 0, view.W, view.H); return; }
   ensureBg();
   const sh = cam.shake, ox = sh ? (Math.random() - 0.5) * sh : 0, oy = sh ? (Math.random() - 0.5) * sh : 0;
-  const vh = TL.attract || screen === 'scrTitle' ? view.H : view.vh;
   const full = TL.attract;
   const sOff = TL.attract ? 0 : smooth(1 - (HUD.stripShow == null ? 1 : HUD.stripShow)) * view.SH; HUD.stripOff = sOff;
   const cm = { x: cam.x + ox / view.s, y: cam.y + oy / view.s + sOff / 2 / view.s, s: view.s, w: view.W, h: full ? view.H : view.vh + sOff, k: dpr };
@@ -5674,7 +5666,7 @@ function render() {
   drawWorld(g, cm, {});
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (full) {
-    // title: logo over the square
+    // logo over the square
     g.fillStyle = 'rgba(35,26,51,.12)'; g.fillRect(0, 0, view.W, view.H);
     const lw = Math.min(view.W * 0.86, 760 * view.ui);
     drawLogo(g, view.W / 2, Math.max(lw / 6.2 + 30, view.H * (view.portrait ? 0.26 : 0.3)), lw);
@@ -5792,15 +5784,9 @@ document.addEventListener('visibilitychange', () => {
 });
 function localizeStatic() {
   const set = (id, s) => { const el = $(id); if (el) el.textContent = s; };
-  set('tBoard', T('Case board')); set('tDaily', T('Daily crowd')); set('tAlbum', T('Mugshots'));
   set('pCap', T('Paused')); set('pResume', T('Resume')); set('pHelp', T('How to play')); set('pQuit', T('Case board')); set('pStartOver', T('Start over'));
   for (const b of document.querySelectorAll('[data-back]')) b.textContent = T('Back');
   $('bPause').setAttribute('aria-label', T('Menu')); $('bMute').setAttribute('aria-label', T('Sound'));
-}
-// first screen after boot / Start over: the tutorial case straight away for a new player, else the title
-function boot2() {
-  if (/[?&]play\b/.test(location.search) && !save.tutorial) { startAttract(); openCase(CASES[0]); }
-  else showTitle();
 }
 async function boot() {
   layout(); window.addEventListener('resize', () => { layout(); });
@@ -5817,7 +5803,7 @@ async function boot() {
   window.addEventListener('wheel', e => e.preventDefault(), { passive: false });
   cv.addEventListener('contextmenu', e => e.preventDefault());
   loadingDone();
-  boot2();
+  openGame();
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.RH = debugApi();
 }
@@ -5880,7 +5866,7 @@ function handsSheet(o = {}) {
 }
 function debugApi() {
   return {
-    TL, save, CASES, PLACES, PERSONAS, cam, view, HUD, startCase, openCase, showTitle, showBoard, showAlbum, showDaily, showPaper, playDaily, dailyDef, endCase, pauseGame, resumeGame, restartWith, onLateSdk, readSave, saveProgress, showStartOver, judge, buildCase, accuse, scrubTo, closePanel, makePanel, pickList, pickSpot, startPick, confirmPick, cancelPick, actorState, worldToScreen, screenToWorld, PS,
+    TL, save, CASES, PLACES, PERSONAS, cam, view, HUD, startCase, openCase, openGame, showBoard, showAlbum, showDaily, showPaper, playDaily, dailyDef, endCase, pauseGame, resumeGame, restartWith, onLateSdk, readSave, saveProgress, showStartOver, judge, buildCase, accuse, scrubTo, closePanel, makePanel, pickList, pickSpot, startPick, confirmPick, cancelPick, actorState, worldToScreen, screenToWorld, PS,
     get LANG() { return LANG; }, get screen() { return screen; },
     // advance the case by sec of playback (fixed 1/60 frames, sound cues fire)
     sim(sec) { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { update(1 / 60); if (i % 30 === 29) render(); } render(); return { ph: TL.ph, head: headT(), state: TL.state, caught: TL.caught.length, strikes: TL.strikes, film: TL.film }; },

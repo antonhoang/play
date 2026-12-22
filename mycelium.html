@@ -87,10 +87,10 @@ button{font-family:inherit;color:inherit;touch-action:manipulation}
 .glass{background:linear-gradient(180deg,rgba(15,24,27,.80),rgba(8,12,15,.82));border:1px solid var(--line);border-radius:16px;
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 12px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04)}
 .ui{transition:opacity .5s ease, transform .5s ease}
-body.title .ui, body.cine .ui{opacity:0;pointer-events:none}
+body.booting .ui, body.cine .ui{opacity:0;pointer-events:none}
 body.cine #panel{transform:translateX(30px)}
 body.lay-phone.cine #panel{transform:translateY(30px)}
-body.cine #banners,body.title #banners{opacity:0;transition:opacity .4s}
+body.cine #banners{opacity:0;transition:opacity .4s}
 .hidden{display:none!important}
 
 /* ---------- HUD ---------- */
@@ -263,37 +263,10 @@ body.ov-bottom #banners:not(:empty) ~ #hint{opacity:0}
 .m-list{margin-top:14px}
 @media (min-width:600px){ .m-card.wide .m-list{display:grid;grid-template-columns:1fr 1fr;gap:7px} .m-card.wide .m-list .card{margin-bottom:0} }
 
-/* ---------- title ---------- */
-#title{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:12px;
-  background:radial-gradient(ellipse 70% 60% at 50% 55%,rgba(5,6,10,.25),rgba(4,5,8,.72) 75%);transition:opacity .7s ease}
-#title.hide{opacity:0;pointer-events:none}
-.t-card{text-align:center;max-width:780px;padding:0 20px;margin-top:12vh;position:relative;transition:opacity .35s ease}
-.t-card::before{content:"";position:absolute;inset:-60px -90px;background:radial-gradient(ellipse at center,rgba(4,6,9,.62) 0,rgba(4,6,9,.35) 45%,rgba(4,6,9,0) 72%);z-index:-1;pointer-events:none}
-.t-kicker{display:inline-block;font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--teal);font-weight:700;padding:5px 12px;border-radius:999px;border:1px solid rgba(94,242,194,.25);background:rgba(94,242,194,.06)}
-.t-card h1{display:block;width:max-content;max-width:100%;margin:14px auto 8px;padding:0 .08em .06em;white-space:nowrap;font-size:clamp(52px,9.5vw,112px);font-weight:820;letter-spacing:-.03em;line-height:1.02;
-  background:linear-gradient(180deg,#f2fffa 10%,#8ff8d8 50%,#2fb28f 95%);-webkit-background-clip:text;background-clip:text;color:transparent;
-  filter:drop-shadow(0 0 28px rgba(94,242,194,.38));animation:breathe 5s ease-in-out infinite}
-@keyframes breathe{0%,100%{filter:drop-shadow(0 0 22px rgba(94,242,194,.30))}50%{filter:drop-shadow(0 0 38px rgba(94,242,194,.55))}}
-.hook{font-size:clamp(15px,2.1vw,19px);color:#cfe6de;line-height:1.5;margin:0 auto 22px;max-width:540px}
-.controls{display:flex;flex-wrap:wrap;gap:8px 10px;justify-content:center;margin:0 auto 28px;padding:0;list-style:none;max-width:600px}
-.controls li{font-size:12.5px;color:var(--muted);display:flex;gap:7px;align-items:center;padding:6px 10px;border-radius:10px;background:rgba(8,12,14,.55);border:1px solid rgba(255,255,255,.06)}
-kbd{font-family:var(--font);font-size:11.5px;font-weight:700;color:#e9fff8;padding:2px 7px;border-radius:6px;background:rgba(94,242,194,.12);border:1px solid rgba(94,242,194,.25)}
-.btn-play{font-size:20px;font-weight:780;min-width:200px;padding:16px 56px;border-radius:16px;border:1px solid rgba(200,255,238,.7);cursor:pointer;color:#03241a;
-  background:linear-gradient(180deg,#8dfbda,#33c99d);box-shadow:0 10px 40px rgba(94,242,194,.35),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .15s,filter .2s,box-shadow .2s}
-.btn-play:hover{transform:translateY(-2px) scale(1.02);filter:brightness(1.06);box-shadow:0 14px 50px rgba(94,242,194,.5),inset 0 1px 0 rgba(255,255,255,.6)}
-.btn-play:active{transform:scale(.97)}
-.t-save{margin-top:14px;font-size:12.5px;color:var(--muted);min-height:18px}
-#loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:15px;font-weight:650;letter-spacing:.08em;color:#8fd9c2;opacity:0;pointer-events:none;transition:opacity .3s}
-body.booting .t-card{opacity:0;pointer-events:none}
-body.booting #loading{opacity:1}
+/* ---------- loading ---------- */
+#loading{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:650;letter-spacing:.08em;color:#8fd9c2;opacity:0;pointer-events:none;transition:opacity .3s}
+body.booting #loading{opacity:1;pointer-events:auto}
 @media (max-height:540px){
-  .t-card{margin-top:0}
-  .t-card h1{font-size:clamp(42px,15vh,84px);margin:8px auto 4px}
-  .hook{font-size:14px;margin-bottom:12px;max-width:500px}
-  .controls{margin-bottom:14px;gap:6px 8px}
-  .controls li{padding:4px 9px;font-size:12px}
-  .btn-play{padding:12px 44px;font-size:18px}
-  .t-save{margin-top:8px}
   .m-card{padding:16px 18px 14px}
   .m-card h2{font-size:20px;margin-bottom:4px}
   .m-body{font-size:13.5px;line-height:1.45}
@@ -362,12 +335,9 @@ body.lay-phone .pr-bar{margin-bottom:0}
 body.lay-phone .btn-prest{width:auto;padding:8px 12px;font-size:13px;white-space:nowrap}
 body.lay-phone .btn-prest:not(.ready){display:none}
 body.lay-phone .pr-title{font-size:13px}
-body.lay-phone .t-card{margin-top:4vh}
-body.lay-phone .controls li{font-size:12px}
-body.lay-phone .btn-play{padding:14px 44px;font-size:18px}
 </style>
 </head>
-<body class="title booting">
+<body class="booting">
 <canvas id="cv" tabindex="0" aria-label="Mycelium game"></canvas>
 
 <div id="hud" class="glass ui">
@@ -410,17 +380,7 @@ body.lay-phone .btn-play{padding:14px 44px;font-size:18px}
 <div id="banners"></div>
 <div id="hint" class="glass"></div>
 
-<div id="title">
-  <div class="t-card">
-    <span class="t-kicker" data-t="title.kicker"></span>
-    <h1 data-t="title.name"></h1>
-    <p class="hook" data-t="title.hook"></p>
-    <ul class="controls" id="tControls"></ul>
-    <button class="btn-play" id="bPlay"></button>
-    <div class="t-save" id="tSave"></div>
-  </div>
-  <div id="loading" data-t="loading"></div>
-</div>
+<div id="loading" data-t="loading"></div>
 
 <div id="modal"><div class="m-card glass" id="mCard"><h2 id="mTitle"></h2><div class="m-body" id="mBody"></div><div class="m-note" id="mNote"></div><div class="m-btns" id="mBtns"></div></div></div>
 
@@ -446,7 +406,7 @@ function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; le
 if (CAPTURE) Math.random = mulberry32((parseInt(params.get('seed'), 10) || 20261004) >>> 0);
 // Language: ?lang=en|ru wins (testing). Otherwise the CrazyGames SDK's locale decides (SDK.user.systemInfo.locale, English when
 // it is not set), and without the SDK (file://, other portals' adapters) the browser language. The SDK only answers after
-// init, so LANG starts from the URL / browser and pickLang() + setLang() settle it in boot() before the title screen shows.
+// init, so LANG starts from the URL / browser and pickLang() + setLang() settle it in boot() before the game shows.
 const LANG_Q = (() => { const q = (params.get('lang') || '').toLowerCase(); return q === 'ru' || q === 'en' ? q : ''; })();
 const navLang = () => { try { return /^ru\b/i.test(navigator.language || '') ? 'ru' : 'en'; } catch (e) { return 'en'; } };
 let LANG = LANG_Q || navLang();
@@ -460,15 +420,7 @@ const TEXT = {
     loading: 'Loading\u2026',
     suf: ['', 'K', 'M', 'B', 'T'],
     'u.h': 'h', 'u.min': 'min', 'u.s': 's', 'u.cm': 'cm', 'u.m': 'm',
-    'title.kicker': 'Idle \u00B7 Night forest',
     'title.name': 'Mycelium',
-    'title.hook': 'Grow a glowing network beneath the night forest. Wherever a thread reaches, life flows back to the core.',
-    'title.play': 'Play', 'title.continue': 'Continue',
-    'title.save': 'Saved game \u00B7 cycle {c} \u00B7 {n} nutrients',
-    'ctl.soil': 'Click the soil', 'ctl.soilT': 'Tap the soil', 'ctl.soilV': 'grow a hypha',
-    'ctl.core': 'Click the core', 'ctl.coreT': 'Tap the core', 'ctl.coreV': 'harvest',
-    'ctl.wheel': 'Wheel', 'ctl.drag': 'Drag', 'ctl.dragV': 'dig deeper',
-    'ctl.mute': 'sound', 'ctl.pause': 'pause',
     'hud.nutrients': 'Nutrients', 'hud.click': 'click', 'hud.rate': '+{n}/s',
     'chip.minerals': 'Minerals', 'chip.water': 'Water', 'chip.spores': 'Spores', 'chip.rain': 'Rain {t} s', 'chip.fly': 'Income \u00D72 \u00B7 {t} s',
     'chip.deposits': 'Deposits', 'chip.boost': 'Boost \u00D72 \u00B7 {t}',
@@ -522,7 +474,7 @@ const TEXT = {
     'm.prSub': 'Network, nutrients and upgrades start over. Spores and Spore Tree perks stay. The new soil will be richer.',
     'm.prNo': 'Not yet', 'm.prBonus': '+{n} bonus',
     'm.treeB': 'You gained <b style="color:#ffd76a">{s}</b>. Spend them on permanent perks, or save them for later.', 'm.newCycle': 'New mycelium',
-    'm.offT': 'Welcome back!', 'm.offB': 'While you were away ({t}), your mycelium kept growing.', 'm.offSub': 'nutrients \u00B7 offline income 50%, up to 8 h', 'm.collect': 'Collect',
+    'm.offT': 'Welcome back! +{n}', 'm.offB': 'While you were away ({t}), your mycelium kept growing.',
     'tree.info': 'Spores are forever. Every spore you have ever earned adds <b>+4%</b> income (now <b>+{b}%</b>). Available: <b>{n}</b>.',
     'tree.first': 'Grow your first mushroom (Fruiting) to earn spores. After that the soil gets richer and rare <b style="color:#ffd76a">Glowstone</b> appears.',
     'hint.dep': 'Click the soil near a <b>golden deposit</b> to grow a hypha to it', 'hint.depT': 'Tap a <b>golden deposit</b> to grow a hypha to it',
@@ -530,7 +482,7 @@ const TEXT = {
     'hint.buyR': 'Buy an upgrade on the right \u2192', 'hint.buyD': 'Buy an upgrade below \u2193', 'hint.save': 'Connect deposits and stock up on nutrients',
     'hint.deep': 'Deeper soil is richer. <b>Scroll the wheel</b> or drag to dig down', 'hint.deepT': 'Deeper soil is richer. <b>Drag up</b> to dig down',
     'ad.none': 'No ad available right now', 'ad.later': 'Try again in a moment',
-    'ad.double': 'Double it', 'ad.spores': '+50% spores',
+    'ad.spores': '+50% spores',
     'boost.offer': '\u00D72 income for 3 min', 'boost.on': '\u00D72 income \u00B7 {t}', 'boost.cd': 'Next boost in {t}',
     'boost.got': 'Income \u00D72 for 3 minutes', 'boost.gotS': 'Thanks for watching!',
   },
@@ -538,15 +490,7 @@ const TEXT = {
     loading: '\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026',
     suf: ['', 'K', 'M', 'B', 'T'],
     'u.h': '\u0447', 'u.min': '\u043C\u0438\u043D', 'u.s': '\u0441', 'u.cm': '\u0441\u043C', 'u.m': '\u043C',
-    'title.kicker': 'idle \u00B7 \u043D\u043E\u0447\u043D\u043E\u0439 \u043B\u0435\u0441',
     'title.name': '\u0413\u0440\u0438\u0431\u043D\u0438\u0446\u0430',
-    'title.hook': '\u041F\u0440\u043E\u0440\u0430\u0441\u0442\u0430\u0439\u0442\u0435 \u0441\u0432\u0435\u0442\u044F\u0449\u0435\u0439\u0441\u044F \u0441\u0435\u0442\u044C\u044E \u0441\u043A\u0432\u043E\u0437\u044C \u043D\u043E\u0447\u043D\u0443\u044E \u043F\u043E\u0447\u0432\u0443. \u041A\u0443\u0434\u0430 \u0442\u044F\u043D\u0435\u0442\u0441\u044F \u043D\u0438\u0442\u044C \u2014 \u043E\u0442\u0442\u0443\u0434\u0430 \u0438 \u0442\u0435\u0447\u0451\u0442 \u0436\u0438\u0437\u043D\u044C.',
-    'title.play': '\u0418\u0433\u0440\u0430\u0442\u044C', 'title.continue': '\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C',
-    'title.save': '\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E \u00B7 \u0446\u0438\u043A\u043B {c} \u00B7 {n} \u043F\u0438\u0442\u0430\u043D\u0438\u044F',
-    'ctl.soil': '\u041A\u043B\u0438\u043A \u043F\u043E \u043F\u043E\u0447\u0432\u0435', 'ctl.soilT': '\u041A\u0430\u0441\u0430\u043D\u0438\u0435 \u043F\u043E\u0447\u0432\u044B', 'ctl.soilV': '\u0432\u044B\u0440\u0430\u0441\u0442\u0438\u0442\u044C \u0433\u0438\u0444\u0443',
-    'ctl.core': '\u041A\u043B\u0438\u043A \u043F\u043E \u044F\u0434\u0440\u0443', 'ctl.coreT': '\u041A\u0430\u0441\u0430\u043D\u0438\u0435 \u044F\u0434\u0440\u0430', 'ctl.coreV': '\u0441\u043E\u0431\u0440\u0430\u0442\u044C \u043F\u0438\u0442\u0430\u043D\u0438\u0435',
-    'ctl.wheel': '\u041A\u043E\u043B\u0435\u0441\u043E', 'ctl.drag': '\u041F\u0435\u0440\u0435\u0442\u0430\u0441\u043A\u0438\u0432\u0430\u043D\u0438\u0435', 'ctl.dragV': '\u0432\u0433\u043B\u0443\u0431\u044C',
-    'ctl.mute': '\u0437\u0432\u0443\u043A', 'ctl.pause': '\u043F\u0430\u0443\u0437\u0430',
     'hud.nutrients': '\u041F\u0438\u0442\u0430\u043D\u0438\u0435', 'hud.click': '\u043A\u043B\u0438\u043A', 'hud.rate': '+{n}/\u0441',
     'chip.minerals': '\u041C\u0438\u043D\u0435\u0440\u0430\u043B\u044B', 'chip.water': '\u0412\u043E\u0434\u0430', 'chip.spores': '\u0421\u043F\u043E\u0440\u044B', 'chip.rain': '\u0414\u043E\u0436\u0434\u044C {t} \u0441', 'chip.fly': '\u0414\u043E\u0445\u043E\u0434 \u00D72 \u00B7 {t} \u0441',
     'chip.deposits': '\u0417\u0430\u043B\u0435\u0436\u0438', 'chip.boost': '\u0411\u0443\u0441\u0442 \u00D72 \u00B7 {t}',
@@ -600,7 +544,7 @@ const TEXT = {
     'm.prSub': '\u0421\u0435\u0442\u044C, \u043F\u0438\u0442\u0430\u043D\u0438\u0435 \u0438 \u0443\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u044F \u043D\u0430\u0447\u043D\u0443\u0442\u0441\u044F \u0437\u0430\u043D\u043E\u0432\u043E. \u0421\u043F\u043E\u0440\u044B \u0438 \u043F\u0435\u0440\u043A\u0438 \u0414\u0440\u0435\u0432\u0430 \u0441\u043F\u043E\u0440 \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F. \u041D\u043E\u0432\u0430\u044F \u043F\u043E\u0447\u0432\u0430 \u0431\u0443\u0434\u0435\u0442 \u0431\u043E\u0433\u0430\u0447\u0435.',
     'm.prNo': '\u0415\u0449\u0451 \u0440\u0430\u043D\u043E', 'm.prBonus': '+{n} \u0431\u043E\u043D\u0443\u0441',
     'm.treeB': '\u041F\u043E\u043B\u0443\u0447\u0435\u043D\u043E <b style="color:#ffd76a">{s}</b>. \u041F\u043E\u0442\u0440\u0430\u0442\u044C\u0442\u0435 \u0438\u0445 \u043D\u0430 \u0432\u0435\u0447\u043D\u044B\u0435 \u043F\u0435\u0440\u043A\u0438 \u2014 \u0438\u043B\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435 \u043D\u0430 \u043F\u043E\u0442\u043E\u043C.', 'm.newCycle': '\u041D\u043E\u0432\u0430\u044F \u0433\u0440\u0438\u0431\u043D\u0438\u0446\u0430',
-    'm.offT': '\u0421 \u0432\u043E\u0437\u0432\u0440\u0430\u0449\u0435\u043D\u0438\u0435\u043C!', 'm.offB': '\u041F\u043E\u043A\u0430 \u0432\u0430\u0441 \u043D\u0435 \u0431\u044B\u043B\u043E ({t}), \u0433\u0440\u0438\u0431\u043D\u0438\u0446\u0430 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u043B\u0430 \u0440\u0430\u0441\u0442\u0438.', 'm.offSub': '\u043F\u0438\u0442\u0430\u043D\u0438\u044F \u00B7 \u043E\u0444\u043B\u0430\u0439\u043D-\u0434\u043E\u0445\u043E\u0434 50%, \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 8 \u0447', 'm.collect': '\u0417\u0430\u0431\u0440\u0430\u0442\u044C',
+    'm.offT': '\u0421 \u0432\u043E\u0437\u0432\u0440\u0430\u0449\u0435\u043D\u0438\u0435\u043C! +{n}', 'm.offB': '\u041F\u043E\u043A\u0430 \u0432\u0430\u0441 \u043D\u0435 \u0431\u044B\u043B\u043E ({t}), \u0433\u0440\u0438\u0431\u043D\u0438\u0446\u0430 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u043B\u0430 \u0440\u0430\u0441\u0442\u0438.',
     'tree.info': '\u0421\u043F\u043E\u0440\u044B \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u043D\u0430\u0432\u0441\u0435\u0433\u0434\u0430. \u041A\u0430\u0436\u0434\u0430\u044F \u043A\u043E\u0433\u0434\u0430-\u043B\u0438\u0431\u043E \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043D\u0430\u044F \u0441\u043F\u043E\u0440\u0430 \u0434\u0430\u0451\u0442 <b>+4%</b> \u043A \u0434\u043E\u0445\u043E\u0434\u0443 (\u0441\u0435\u0439\u0447\u0430\u0441 <b>+{b}%</b>). \u0421\u0432\u043E\u0431\u043E\u0434\u043D\u043E: <b>{n}</b> \u0441\u043F\u043E\u0440.',
     'tree.first': '\u0412\u044B\u0440\u0430\u0441\u0442\u0438\u0442\u0435 \u043F\u0435\u0440\u0432\u044B\u0439 \u0433\u0440\u0438\u0431 (\u041F\u043B\u043E\u0434\u043E\u043D\u043E\u0448\u0435\u043D\u0438\u0435), \u0447\u0442\u043E\u0431\u044B \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043F\u043E\u0440\u044B. \u041F\u043E\u0441\u043B\u0435 \u043D\u0435\u0433\u043E \u043F\u043E\u0447\u0432\u0430 \u0441\u0442\u0430\u043D\u0435\u0442 \u0431\u043E\u0433\u0430\u0447\u0435 \u0438 \u043F\u043E\u044F\u0432\u0438\u0442\u0441\u044F \u0440\u0435\u0434\u043A\u0438\u0439 <b style="color:#ffd76a">\u0421\u0432\u0435\u0442\u043E\u043A\u0430\u043C\u0435\u043D\u044C</b>.',
     'hint.dep': '\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043F\u043E\u0447\u0432\u0443 \u0443 <b>\u0437\u043E\u043B\u043E\u0442\u0438\u0441\u0442\u043E\u0439 \u0437\u0430\u043B\u0435\u0436\u0438</b> \u2014 \u043A \u043D\u0435\u0439 \u043F\u0440\u043E\u0440\u0430\u0441\u0442\u0451\u0442 \u0433\u0438\u0444\u0430', 'hint.depT': '\u041A\u043E\u0441\u043D\u0438\u0442\u0435\u0441\u044C <b>\u0437\u043E\u043B\u043E\u0442\u0438\u0441\u0442\u043E\u0439 \u0437\u0430\u043B\u0435\u0436\u0438</b> \u2014 \u043A \u043D\u0435\u0439 \u043F\u0440\u043E\u0440\u0430\u0441\u0442\u0451\u0442 \u0433\u0438\u0444\u0430',
@@ -608,7 +552,7 @@ const TEXT = {
     'hint.buyR': '\u041A\u0443\u043F\u0438\u0442\u0435 \u0443\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0441\u043F\u0440\u0430\u0432\u0430 \u2192', 'hint.buyD': '\u041A\u0443\u043F\u0438\u0442\u0435 \u0443\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0432\u043D\u0438\u0437\u0443 \u2193', 'hint.save': '\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0430\u0439\u0442\u0435 \u0437\u0430\u043B\u0435\u0436\u0438 \u0438 \u043A\u043E\u043F\u0438\u0442\u0435 \u043F\u0438\u0442\u0430\u043D\u0438\u0435',
     'hint.deep': '\u0413\u043B\u0443\u0431\u0436\u0435 \u2014 \u0431\u043E\u0433\u0430\u0447\u0435. <b>\u041A\u0440\u0443\u0442\u0438\u0442\u0435 \u043A\u043E\u043B\u0435\u0441\u043E</b> \u0438\u043B\u0438 \u0442\u044F\u043D\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C\u0441\u044F', 'hint.deepT': '\u0413\u043B\u0443\u0431\u0436\u0435 \u2014 \u0431\u043E\u0433\u0430\u0447\u0435. <b>\u0422\u044F\u043D\u0438\u0442\u0435 \u0432\u0432\u0435\u0440\u0445</b>, \u0447\u0442\u043E\u0431\u044B \u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C\u0441\u044F',
     'ad.none': '\u0420\u0435\u043A\u043B\u0430\u043C\u0430 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430', 'ad.later': '\u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0447\u0443\u0442\u044C \u043F\u043E\u0437\u0436\u0435',
-    'ad.double': '\u0423\u0434\u0432\u043E\u0438\u0442\u044C', 'ad.spores': '+50% \u0441\u043F\u043E\u0440',
+    'ad.spores': '+50% \u0441\u043F\u043E\u0440',
     'boost.offer': '\u00D72 \u0434\u043E\u0445\u043E\u0434\u0430 \u043D\u0430 3 \u043C\u0438\u043D', 'boost.on': '\u00D72 \u0434\u043E\u0445\u043E\u0434\u0430 \u00B7 {t}', 'boost.cd': '\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u0431\u0443\u0441\u0442 \u0447\u0435\u0440\u0435\u0437 {t}',
     'boost.got': '\u0414\u043E\u0445\u043E\u0434 \u00D72 \u043D\u0430 3 \u043C\u0438\u043D\u0443\u0442\u044B', 'boost.gotS': '\u0421\u043F\u0430\u0441\u0438\u0431\u043E \u0437\u0430 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440!',
   },
@@ -1201,7 +1145,7 @@ function genDecor() {
 let G = null;
 function freshState() {
   return {
-    screen: 'title', paused: false,
+    screen: 'play', paused: false,
     nutrients: CFG.startNut, totalEarned: 0, lifetime: 0,
     upg: Object.fromEntries(UPG.map(u => [u.id, 0])),
     perks: Object.fromEntries(PERKS.map(p => [p.id, 0])),
@@ -1516,10 +1460,9 @@ function rebuildNet() {
 // =====================================================================
 // Deposits: connection, depletion, regen, pulses
 // =====================================================================
-function connectDeposit(d, h, idx, quiet) {
+function connectDeposit(d, h, idx) {
   d.connected = true; d.h = h.id; d.hidx = idx; d.chain = chainOf(h); d.ok = true; d.pulseT = .2; d.connT = G.time;
   netDirty = true;
-  if (quiet) return;
   const ty = TYPES[d.type];
   const key = d.type === 'sugar' ? 'amber' : d.type === 'mineral' ? 'violet' : d.type === 'water' ? 'cyan' : 'gold';
   burst(d.x, d.y, key, 26, 110, 2.2, 1.0);
@@ -2568,7 +2511,6 @@ window.addEventListener('keydown', e => {
   const nav = /^(Arrow|Page|Key[WASD]$)/.test(k);
   if (e.repeat && !nav) return;
   if (k === 'KeyM') { toggleMute(); return; }
-  if (G.screen === 'title') { if (k === 'Enter' || k === 'NumpadEnter' || k === 'Space') startGame(); return; }
   if (k === 'Escape' || k === 'KeyP') {
     if (G.screen === 'play') openPause();
     else if (G.screen === 'paused' && !modalLocked) closeModal(true);
@@ -2613,10 +2555,6 @@ function applyStaticText() {
   bm.title = t('btn.sound'); bm.setAttribute('aria-label', t('btn.sound'));
   bp.title = t('btn.pause'); bp.setAttribute('aria-label', t('btn.pause'));
   cv.setAttribute('aria-label', t('title.name'));
-  const k = (a, b) => `<li><kbd>${a}</kbd>${b}</li>`;
-  $('tControls').innerHTML = touchUI
-    ? k(t('ctl.soilT'), t('ctl.soilV')) + k(t('ctl.coreT'), t('ctl.coreV')) + k(t('ctl.drag'), t('ctl.dragV'))
-    : k(t('ctl.soil'), t('ctl.soilV')) + k(t('ctl.core'), t('ctl.coreV')) + `<li><kbd>${t('ctl.wheel')}</kbd><kbd>${t('ctl.drag')}</kbd>${t('ctl.dragV')}</li>` + k('M', t('ctl.mute')) + k('Esc', t('ctl.pause'));
 }
 function bumpHud() { hNut.classList.add('bump'); hudBumpT = .12; }
 function hudDeny() { hNut.classList.remove('deny'); void hNut.offsetWidth; hNut.classList.add('deny'); setTimeout(() => hNut.classList.remove('deny'), 400); }
@@ -2712,7 +2650,7 @@ function statKey(id) { return { click: 'clickShow', grow: 'grow', yield: 'yieldM
 // --- rewarded boost: \u00D72 income for 3 minutes, offered again 5 minutes after it was granted ---
 const BOOST_SEC = 180, BOOST_EVERY = 300;
 function updateBoost() {
-  const show = adsHere() && G.screen !== 'title';
+  const show = adsHere();
   if (bBoost.classList.contains('hidden') === show) {
     bBoost.classList.toggle('hidden', !show); panelEl.classList.toggle('has-boost', show);
     if (mobile) later(layout, .05);
@@ -2960,7 +2898,7 @@ function serialize() {
 // to the save made just before the Fruiting, so the spores can never be paid twice.
 // Telegram build only: its host adapter keeps one leaderboard number (higher is better); CrazyGames has no such call.
 function reportScore(n) { try { const h = window.GameHost; if (h && h.SDK && h.SDK.score) h.SDK.score.report(n); } catch (e) { /* ignore */ } }
-function saveGame() { if (!booted || !G || G.screen === 'title' || G.noSave || G.pr) return; storeSet(serialize());
+function saveGame() { if (!booted || !G || G.noSave || G.pr) return; storeSet(serialize());
   reportScore(G.sporesEver); }   // leaderboard: spores ever
 function loadGame(s) {
   try {
@@ -3005,87 +2943,22 @@ function hardReset() {
   toast('teal', t('ev.reset'), t('ev.resetS'));
   syncGameplay();
 }
+// what grew while the player was away: paid at once and said in passing, play goes on
 function showOffline() {
-  const o = G.offline; if (!o || G.screen !== 'play') return;
+  const o = G.offline; if (!o) return;
   G.offline = null;
-  earn(o.gain);
-  G.screen = 'paused';
-  const buttons = [{ label: t('m.collect'), cls: 'pri', key: true, id: 'collect', onClick: () => closeModal(true) }];
-  if (adsHere()) buttons.push({ label: t('ad.double'), cls: 'ad', ad: true, id: 'double', onClick: el => {
-    lockModal(true);
-    Platform.ad('rewarded', ok => {
-      lockModal(false);
-      if (!ok) { adMissed(); return; }                     // nothing granted, the offer stays
-      earn(o.gain);
-      const big = mBody.querySelector('.big'); if (big) big.textContent = '+' + fmt(o.gain * 2);
-      el.remove(); mNote.textContent = '';
-      Sound.sparkle(); bumpHud(); saveGame();
-    });
-  } });
-  showModal({
-    title: t('m.offT'),
-    html: `${t('m.offB', { t: fmtDur(o.sec) })}<div class="big">+${fmt(o.gain)}</div><div class="sub">${t('m.offSub')}</div>`,
-    buttons,
-    onClose: () => { G.screen = 'play'; bumpHud(); Sound.connect(); burst(CFG.core.x, CFG.core.y, 'teal', 30, 160, 2, 1); },
-  });
+  earn(o.gain); bumpHud();
+  toast('teal', t('m.offT', { n: fmt(o.gain) }), t('m.offB', { t: fmtDur(o.sec) }));
 }
 
 // =====================================================================
-// Title demo network (decorative, only when there is no save)
-// =====================================================================
-function buildDemo() {
-  G.demo = true;
-  for (let i = 0; i < 15; i++) {
-    let best = null, bd = 1e9, bnp = null;
-    for (const d of G.deposits) { if (d.connected || d.y > 820) continue; const np = nearestNet(d.x, d.y); if (np.d < bd) { bd = np.d; best = d; bnp = np; } }
-    if (!best) break;
-    const L = Math.max(6, dist(bnp.x, bnp.y, best.x, best.y) - best.r * .55), a = Math.atan2(best.y - bnp.y, best.x - bnp.x);
-    const h = spawnHypha(bnp, bnp.x + Math.cos(a) * L, bnp.y + Math.sin(a) * L, 'player', best);
-    G.growing.pop(); h.grown = h.len; h.done = true; h.doneAt = -9;
-    connectDeposit(best, h, h.pts.length - 1, true);
-  }
-  for (let i = 0; i < 12; i++) {
-    const h = G.hyphae[Math.floor(Math.random() * G.hyphae.length)]; if (!h) break;
-    const n = G.hyphae.length; doBranch(h);
-    if (G.hyphae.length > n) { const b = G.hyphae[n]; G.growing.pop(); b.grown = b.len; b.done = true; b.doneAt = -9; }
-  }
-  netDirty = true; computeNetLen();
-}
-function titlePulses(dt) {
-  for (const d of G.deposits) { if (!depActive(d)) continue; d.pulseT -= dt; if (d.pulseT <= 0) { d.pulseT = 1.6 + Math.random() * 1.4; emitPulse(d); } }
-  updatePulses(dt);
-}
-function dissolveDemo() {
-  for (const h of G.hyphae) for (let i = 0; i < h.pts.length; i += 3) { const p = h.pts[i]; particle(p.x, p.y, rr(-15, 15), rr(-30, -5), Math.random() < .8 ? 'teal' : 'white', rr(1, 2), rr(.6, 1.4), .97, -6); }
-  for (const d of G.deposits) if (d.connected) ring(d.x, d.y, 'teal', d.r * 2, .6);
-  const muted = Sound.muted;
-  G = freshState(); Sound.muted = muted;
-  depId = 0; G.deposits = genDeposits(G.seed);
-  netDirty = true; computeNetLen(); computeRates(); updatePanel(true);
-}
-
-// =====================================================================
-// Title & mute
+// Mute
 // =====================================================================
 const bMute = $('bMute');
 function refreshMute() { bMute.innerHTML = isMuted() ? SVG_SOUND_OFF : SVG_SOUND_ON; }
 function toggleMute() { Sound.setMuted(!Sound.muted); refreshMute(); saveGame(); }
 bMute.addEventListener('click', () => { Sound.init(); toggleMute(); });
 $('bPause').addEventListener('click', () => { Sound.init(); if (G.screen === 'play') openPause(); });
-function startGame() {
-  if (!booted || G.screen !== 'title') return;
-  Sound.init();
-  $('title').classList.add('hide');
-  document.body.classList.remove('title');
-  if (G.demo) dissolveDemo();
-  G.screen = 'play';
-  if (G.birth < 1) G.birth = -.5;
-  later(layout, .05);
-  if (G.offline) later(showOffline, .45);
-  focusGame();
-  syncGameplay();
-}
-$('bPlay').addEventListener('click', startGame);
 
 // =====================================================================
 // Main loop
@@ -3109,12 +2982,10 @@ function step(dt) {
   runTimers(dt);
   // birth animation of the core (real time)
   if (G.screen === 'play' && G.birth < 2) G.birth = Math.min(2, G.birth + dt);
-  G.birthK = G.screen === 'title' ? 1 : G.birth >= 2 ? 1 : birthK(G.birth);
+  G.birthK = G.birth >= 2 ? 1 : birthK(G.birth);
   if (G.screen === 'play') {
     let simDt = dt * SPEED;
     while (simDt > 0) { const s = Math.min(.1, simDt); sim(s); simDt -= s; }
-  } else if (G.screen === 'title') {
-    titlePulses(dt);
   } else if (G.screen === 'prestige') {
     updatePrestige(dt); updatePulses(dt * 2); computeRates();
   }
@@ -3122,7 +2993,6 @@ function step(dt) {
   clampCam(false);
   const ck = 1 - Math.pow(G.screen === 'prestige' ? .1 : .0008, dt);
   cam.x += (cam.tx - cam.x) * ck; cam.y += (cam.ty - cam.y) * ck;
-  if (G.screen === 'title') { cam.ty = CFG.skyTop; }
   birthFx();
   updateFx(dt);
   // core spring and flashes tick at 60 Hz whatever the display rate
@@ -3152,12 +3022,10 @@ function birthFx() {
   // spore falling into the soil, then bloom
   const c = CFG.core;
   if (G.screen !== 'play' || G.birth >= 2) { birthFxDone = false; return; }
-  if (G.birth < 0) { birthFxDone = false; return; }
   if (G.birth < .7) { const k = G.birth / .7, y = lerp(-120, c.y, easeInOutCubic(k)); particle(c.x + Math.sin(k * 9) * 6, y, 0, 0, 'teal', 2.4, .25, .9, 0); particle(c.x, y, 0, 0, 'white', 1.2, .2, .9, 0); birthFxDone = false; }
   else if (!birthFxDone) { birthFxDone = true; burst(c.x, c.y, 'teal', 40, 180, 2.2, 1.2); ring(c.x, c.y, 'teal', 90, 1); ring(c.x, c.y, 'white', 50, .7); Sound.connect(); shake(3); }
 }
-// gameplayStart only while the player is actually playing: not on the title, a modal (pause, Fruiting, welcome back,
-// Spore Tree), the Fruiting cinematic, a hidden tab or an ad
+// gameplayStart only while the player is actually playing: not in a modal (pause, Fruiting, Spore Tree), the Fruiting cinematic, a hidden tab or an ad
 function syncGameplay() { setGameplay(booted && !document.hidden && !Platform.adBusy && !!G && G.screen === 'play' && !modalOpen()); }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -3191,7 +3059,7 @@ function capAnims(dt) {
 }
 
 // =====================================================================
-// Boot: SDK init (optional) -> load save -> title screen (one tap to play)
+// Boot: SDK init (optional) -> load save -> straight into play
 // =====================================================================
 async function boot() {
   G = freshState(); G.pendingBranch = [];
@@ -3204,19 +3072,15 @@ async function boot() {
   setLang(pickLang());                                      // settled before anything with text is built or shown
   genDecor(); buildSprites(); initGradients();
   const saved = storeGet();
-  let hadSave = false;
-  if (saved && loadGame(saved)) hadSave = true;
-  else { G = freshState(); G.pendingBranch = []; depId = 0; G.deposits = genDeposits(G.seed); computeRates(); buildDemo(); }
+  if (!saved || !loadGame(saved)) { G = freshState(); G.pendingBranch = []; depId = 0; G.deposits = genDeposits(G.seed); computeRates(); }
   G.pendingBranch = G.pendingBranch || [];
-  G.screen = 'title';
-  $('bPlay').textContent = t(hadSave ? 'title.continue' : 'title.play');
-  if (hadSave) $('tSave').textContent = t('title.save', { c: G.prestiges + 1, n: fmt(G.nutrients) });
   dispNut = G.nutrients;
   booted = true;
   Sound.applyMute(); refreshMute(); buildPanel(); layout(); computeRates(); updatePanel(true);
   cam.tx = (camLimits().minX + camLimits().maxX) / 2; cam.ty = CFG.skyTop; clampCam(true);
   document.body.classList.remove('booting');
-  loadingDone();                                           // the title screen is interactive now
+  showOffline();
+  loadingDone();
   syncGameplay();
   focusGame();
   last = performance.now();
@@ -3240,7 +3104,6 @@ window.__game = {
       boost: G.buffs.boost || 0, boostCd: G.boostCd, sporeBoost: G.sporeBoost, gameplay: Platform.gameplay, booted, lang: LANG, modal: modalOpen(),
     };
   },
-  start: startGame,
   clickAt(x, y) { return handleClick(x, y); },
   worldToScreen: (x, y) => toScreen(x, y),
   screenToWorld: (x, y) => toWorld(x, y),

@@ -85,6 +85,11 @@ button{font-family:var(--font);cursor:pointer;-webkit-tap-highlight-color:transp
 .ib:disabled{opacity:.38;cursor:default;transform:none}
 .ib .badge{position:absolute;top:-4px;right:-5px;min-width:20px;height:20px;border-radius:10px;font:800 11px/20px var(--font);text-align:center;padding:0 5px;color:var(--ink);background:var(--yellow);box-shadow:0 0 0 2px var(--paper)}
 .ib .cool{position:absolute;inset:0;border-radius:50%;pointer-events:none}
+/* rewarded-ad marker (Playgama review 2026-12-15): a video tag on every button that plays an ad for a reward */
+.adTag{position:absolute;display:flex;align-items:center;gap:3px;height:16px;padding:0 5px 0 4px;background:var(--ink);color:var(--paper);font:800 9.5px/1 var(--font);letter-spacing:.08em;box-shadow:0 0 0 2px var(--paper);pointer-events:none;z-index:1}
+.adTag i{position:relative;width:11px;height:8px;border-radius:1px;background:var(--yellow)}
+.adTag i::after{content:'';position:absolute;left:4px;top:1.5px;border-left:4px solid var(--ink);border-top:2.5px solid transparent;border-bottom:2.5px solid transparent}
+.ib .adTag{left:50%;bottom:-9px;transform:translateX(-50%)}
 #hudMid{flex:1;display:flex;justify-content:center;min-width:0}
 .label{display:flex;flex-direction:column;align-items:center;max-width:100%;min-width:0;padding:5px 18px 6px;line-height:1.1;background:var(--paper);
   box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 0 0 1px rgba(40,30,20,.12),4px 6px 0 rgba(60,45,30,.12),0 3px 10px rgba(60,40,20,.12)}
@@ -195,7 +200,7 @@ body.tutorial #hudTime,body.tutorial .ro:has(#sideTime),body.tutorial #side .act
 .days button small{font:600 10.5px var(--font);color:var(--ink2);letter-spacing:.04em}
 .days button.done{background:var(--ink);color:var(--paper)}.days button.done small{color:#d8d2c6}
 .days button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
-.days button .lock{position:absolute;top:4px;right:4px;width:12px;height:12px}
+.days button .adTag{top:-8px;right:-6px}
 .lessons{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:4px 0 6px}
 .lessons button{border:2px solid var(--ink);background:var(--paper);min-height:78px;padding:7px 6px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:4px;text-align:left;box-shadow:3px 3px 0 var(--ink);position:relative}
 .lessons button b{font:500 22px/1 var(--font)}
@@ -340,7 +345,7 @@ body.tutorial #hudTime,body.tutorial .ro:has(#sideTime),body.tutorial #side .act
   <div id="hudMid"><div class="label"><div id="hudTitle"></div><div id="hudTime">0:00</div></div></div>
   <button id="skipTut" class="hidden">Skip tutorial</button>
   <button class="ib" id="hUndo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7H4v5" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 12a8 8 0 1 1 2.3 5.7" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></button>
-  <button class="ib" id="hHint" aria-label="Hint"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 15.2V20M9.5 20h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="10" r="1.8" fill="currentColor"/></svg><span class="badge" id="hintBadge">1</span><canvas class="cool" id="hintCool" width="88" height="88"></canvas></button>
+  <button class="ib" id="hHint" aria-label="Hint"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 15.2V20M9.5 20h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="10" r="1.8" fill="currentColor"/></svg><span class="badge" id="hintBadge">1</span><span class="adTag hidden" id="hintAd" aria-hidden="true"><i></i>AD</span><canvas class="cool" id="hintCool" width="88" height="88"></canvas></button>
   <button class="ib" id="hMenu" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" fill="currentColor"/><rect x="13.9" y="5" width="3.6" height="14" fill="currentColor"/></svg></button>
 </div>
 <div id="side" class="hidden">
@@ -417,6 +422,36 @@ body.tutorial #hudTime,body.tutorial .ro:has(#sideTime),body.tutorial #side .act
 <div id="busy" class="hidden"><div class="bzc"><span class="swing"><i></i><i></i></span><span id="busyTxt">Hanging the mobile&#x2026;</span></div></div>
 <div id="adBlock" class="hidden"></div>
 <script>
+// roundRect for browsers without it (Safari before 16, old Chrome; Playgama 2026-12: "roundRect is not a function"):
+// the same path drawn with arcTo; radii as a number or a list of 1-4 numbers, like the standard method
+(function () {
+  const add = (P) => { if (!P || P.roundRect) return; P.roundRect = function (x, y, w, h, r) {
+    let rs = Array.isArray(r) ? r.map(v => (typeof v === 'object' && v ? v.x || 0 : +v || 0)) : [+r || 0];
+    rs = rs.length === 1 ? [rs[0], rs[0], rs[0], rs[0]] : rs.length === 2 ? [rs[0], rs[1], rs[0], rs[1]] : rs.length === 3 ? [rs[0], rs[1], rs[2], rs[1]] : rs.slice(0, 4);
+    if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+    const k = Math.min(1, w / Math.max(1e-9, rs[0] + rs[1], rs[2] + rs[3]), h / Math.max(1e-9, rs[0] + rs[3], rs[1] + rs[2]));
+    const [tl, tr, br, bl] = rs.map(v => Math.max(0, v) * k);
+    this.moveTo(x + tl, y); this.arcTo(x + w, y, x + w, y + h, tr); this.arcTo(x + w, y + h, x, y + h, br);
+    this.arcTo(x, y + h, x, y, bl); this.arcTo(x, y, x + w, y, tl); this.closePath();
+  }; };
+  add(window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype);
+  add(window.Path2D && Path2D.prototype);
+})();
+// Canvas radii never go below 0: a shrinking animation or a small screen handed arc/ellipse/createRadialGradient a negative
+// radius, which throws IndexSizeError and drops the whole frame (Playgama error log, 2026-12). Every draw call in the game
+// goes through these, so a radius below 0 draws as 0.
+(function () {
+  const pos = v => (v < 0 ? 0 : v);
+  const C = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+  for (const P of [C, window.Path2D && Path2D.prototype]) {
+    if (!P || P.__radii) continue; P.__radii = true;
+    const arc = P.arc, arcTo = P.arcTo, ell = P.ellipse;
+    if (arc) P.arc = function (x, y, r, a0, a1, ccw) { return arc.call(this, x, y, pos(r), a0, a1, !!ccw); };
+    if (arcTo) P.arcTo = function (x1, y1, x2, y2, r) { return arcTo.call(this, x1, y1, x2, y2, pos(r)); };
+    if (ell) P.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) { return ell.call(this, x, y, pos(rx), pos(ry), rot, a0, a1, !!ccw); };
+  }
+  if (C && C.createRadialGradient) { const rg = C.createRadialGradient; C.createRadialGradient = function (x0, y0, r0, x1, y1, r1) { return rg.call(this, x0, y0, pos(r0), x1, y1, pos(r1)); }; }
+})();
 'use strict';
 /* =====================================================================
    COUNTERWEIGHT \u2014 a daily balance-logic puzzle with hanging mobiles.
@@ -454,8 +489,8 @@ body.tutorial #hudTime,body.tutorial .ro:has(#sideTime),body.tutorial #side .act
    D1. Daily mobile + streak, tomorrow's rule teased on the result card, the next sculpture's silhouette, the archive,
    the curator's exhibition countdown, share text (number, weekday, time, hints, streak).
    ADS (behind ADS_ENABLED, off in Basic Launch): rewarded hint (one certain placement; 60 s cooldown), rewarded
-   "Open yesterday's" in the archive (keeps a broken streak alive once), midgame between practice puzzles. Never an ad
-   on the daily, never at start, never right after a rewarded ad.
+   "Open yesterday's" in the archive (keeps a broken streak alive once), midgame when the next puzzle starts from the results
+   card. Never an ad during a puzzle, never at start, never right after a rewarded ad.
    ART. Bauhaus / Calder gallery: an off-white plaster wall with trowel texture, a skylight's soft directional light
    from the upper left, crisp long shadows of every wire and disc on the wall, a concrete floor strip, a ceiling track
    with spotlights. Rods are thin black wire with hook loops and tick marks, weights are painted steel discs (black,
@@ -1513,7 +1548,7 @@ const TXT = {
   medium: 'Painted steel, wire \u00B7 {w} weights, {r} rods', medium1: 'Painted steel, wire \u00B7 {w} weights, one rod',
   dailyKicker: '{day} \u00B7 {date}', practiceKicker: 'Practice \u00B7 {size}', archiveKicker: 'Archive \u00B7 {day} {date}', tutKicker: 'First lesson',
   dailyTitle: 'No. {n}', tutTitle: 'Study', practiceTitle: 'Study {k}',
-  time: 'Time', placed: 'Placed', rules: 'Rules', balance: 'Balance', undo: 'Undo', hint: 'Hint',
+  time: 'Time', placed: 'Placed', rules: 'Rules', balance: 'Balance', undo: 'Undo', hint: 'Hint', hintAd: 'Hint (watch an ad)',
   ruleBase: '<b>Weight \u00D7 distance</b> must match on both sides of every rod.',
   ruleBaseShort: 'Weight \u00D7 distance must match on both sides of every rod.',
   rulePins: '<b>Welded</b> weights are fixed in place.',
@@ -1680,6 +1715,7 @@ const I18N = {
     "Balance": "Equilibrio",
     "Undo": "Deshacer",
     "Hint": "Pista",
+    "Hint (watch an ad)": "Pista (ver un anuncio)",
     "<b>Weight \u00D7 distance</b> must match on both sides of every rod.": "<b>Peso \u00D7 distancia</b> debe coincidir a ambos lados de cada varilla.",
     "Weight \u00D7 distance must match on both sides of every rod.": "Peso \u00D7 distancia debe coincidir a ambos lados de cada varilla.",
     "<b>Welded</b> weights are fixed in place.": "Las pesas <b>soldadas</b> no se mueven.",
@@ -1936,6 +1972,7 @@ const I18N = {
     "Balance": "Equil\u00EDbrio",
     "Undo": "Desfazer",
     "Hint": "Dica",
+    "Hint (watch an ad)": "Dica (assistir a um an\u00FAncio)",
     "<b>Weight \u00D7 distance</b> must match on both sides of every rod.": "<b>Peso \u00D7 dist\u00E2ncia</b> deve bater dos dois lados de cada haste.",
     "Weight \u00D7 distance must match on both sides of every rod.": "Peso \u00D7 dist\u00E2ncia deve bater dos dois lados de cada haste.",
     "<b>Welded</b> weights are fixed in place.": "Pesos <b>soldados</b> n\u00E3o saem do lugar.",
@@ -2178,8 +2215,8 @@ function happytime() { sdkCall(sdk => sdk.game.happytime()); }
 // plays. done(ok) runs exactly once: ok only after adFinished; false on adError (no fill, adblock, ads switched off), on a
 // throw, or when a request never starts (12 s watchdog). Rewarded callers grant only on ok; otherwise the offer stays.
 // Placements: rewarded hint (one certain placement, 60 s cooldown); rewarded "Open" on archive days (yesterday's keeps a
-// broken streak alive once); midgame when the player starts the next practice mobile from the results card. Never on the
-// daily, never at game start, never during a puzzle, never right after a rewarded ad on the same screen.
+// broken streak alive once); midgame when the player starts the next puzzle (practice, lesson, daily, archive day) from the
+// results card. Never at game start, never during a puzzle, never right after a rewarded ad on the same screen.
 const AD_GAP = 180000;           // ms: no midgame in the first 3 minutes of play, then at least 3 minutes between ads
 Object.assign(Platform, { adBusy: false, adMuted: false, playT0: 0, lastAdT: 0, adblock: false });
 // Ads stay off while the game is in CrazyGames Basic Launch: no ad buttons, no midgames. Set to true for Full Launch.
@@ -2211,9 +2248,14 @@ Platform.ad = (type, done) => {
   } catch (e) { finish(false); }
   return true;
 };
+const HOST_AD_GAP = 60000;       // ms: with a host that paces interstitials, no midgame within a minute of any ad of ours
 function midgameOk() {
   if (!Platform.canAd() || Platform.adBusy || Platform.adblock) return false;
   const now = Date.now();
+  // A host that paces interstitials itself (its SDK says ad.pacesInterstitials: Playgama Bridge holds back the first one
+  // and keeps its own minimum gap, and answers a request inside that gap with an immediate "failed") gets every natural
+  // pause; only an ad the player just watched here (a rewarded) holds it back.
+  if (Platform.sdk && Platform.sdk.ad && Platform.sdk.ad.pacesInterstitials) return !Platform.lastAdT || now - Platform.lastAdT >= HOST_AD_GAP;
   return !!Platform.playT0 && now - Platform.playT0 >= AD_GAP && (!Platform.lastAdT || now - Platform.lastAdT >= AD_GAP);
 }
 function adBlock(on) { $('adBlock').classList.toggle('hidden', !on); }
@@ -2277,10 +2319,12 @@ function migrateSave(s) {   // any stored version to the current shape; a missin
 function adoptSave(s) { const m = migrateSave(s); for (const k of Object.keys(save)) delete save[k]; Object.assign(save, m); saveLoaded = true; }
 function loadSave() { adoptSave(readSave()); }
 function writeSave() { if (NOSAVE || !saveLoaded) return; try { Store.set(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } }
+// whether the player did anything on a saved mobile: the game opens straight into one, so one that is only up is not work in progress
+function touched(c) { return isObj(c) && (Array.isArray(c.place) && c.place.length > 0 || c.hints > 0); }
 // how far a save has got: everything balanced (dailies, archive days, practice, lessons), then the tutorial and a mobile in progress
 function progressOf(s) {
   if (!isObj(s)) return -1; const n = o => (isObj(o) ? Object.keys(o).length : 0), d = isObj(s.daily) ? s.daily : {};
-  return ((+d.solved || 0) + (+d.played || 0) + n(s.archive && s.archive.done) + (isObj(s.practice) ? +s.practice.solved || 0 : 0) + n(s.lessons && s.lessons.done)) * 10 + (s.tutorial ? 5 : 0) + (isObj(s.cur) ? 1 : 0);
+  return ((+d.solved || 0) + (+d.played || 0) + n(s.archive && s.archive.done) + (isObj(s.practice) ? +s.practice.solved || 0 : 0) + n(s.lessons && s.lessons.done)) * 10 + (s.tutorial ? 5 : 0) + (touched(s.cur) ? 1 : 0);
 }
 
 // =====================================================================
@@ -3417,7 +3461,7 @@ function tutTick(dt) {
   if (tutWait <= 0) { tutWait = 0; newGame('tutorial', TUT_P2(), { tutP: 2 }); dropInFx(); showTutStep(); }
 }
 function finishTutorial() { save.tutorial = true; writeSave(); tutStep = -1; $('hint').classList.add('hidden'); $('sideTut').classList.add('hidden'); $('skipTut').classList.add('hidden'); $('tutHand').classList.remove('show'); }
-function skipTutorial() { Snd.click(); finishTutorial(); G.P = null; G.mode = null; showMenu(); }
+function skipTutorial() { Snd.click(); finishTutorial(); G.P = null; G.mode = null; openGame(); }
 
 // =====================================================================
 // 11. RENDER (pre-rendered plaster gallery, the mobile and its wall shadow, painted discs, shelf, curator, effects)
@@ -4596,7 +4640,7 @@ function closeScreen() { Snd.click(); if (G.P && !G.solved) showScreen(null); el
 const ICON_ON = '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5c1.5 1 1.5 6 0 7M18.5 6c3 2.5 3 9.5 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const ICON_OFF = '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const AD_ICON = '<svg class="adic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>';
-const LOCK_ICON = '<svg class="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>';
+const AD_TAG = '<span class="adTag" aria-hidden="true"><i></i>AD</span>';   // an archive day that opens with a rewarded ad
 function refreshMuteIcons() { const off = save.muted || Platform.forceMute; const b = $('btnMute'); if (b) b.innerHTML = off ? ICON_OFF : ICON_ON; }
 function setMuted(m) { save.muted = m; writeSave(); applyMute(); }
 function fmtDate(date) { const d = new Date(date + 'T12:00:00'); return d.toLocaleDateString(LANG === 'es' ? 'es' : LANG === 'pt' ? 'pt-BR' : 'en-GB', { day: 'numeric', month: 'short' }); }
@@ -4620,7 +4664,8 @@ function refreshHud() {
   $('hudTitle').textContent = modeTitle(); refreshTimer();
   const hb = $('hHint'), ad = Platform.canAd(), tut = G.mode === 'tutorial' && tutStep >= 0;
   $('hintBadge').textContent = G.hints ? String(G.hints) : ''; $('hintBadge').classList.toggle('hidden', !G.hints);
-  hb.disabled = G.solved || G.mode === 'tutorial' || (ad && Platform.adblock); hb.title = ad && Platform.adblock ? tr('adblock') : tr('hint');
+  hb.disabled = G.solved || G.mode === 'tutorial' || (ad && Platform.adblock); hb.title = ad && Platform.adblock ? tr('adblock') : tr(ad ? 'hintAd' : 'hint');
+  hb.setAttribute('aria-label', tr(ad ? 'hintAd' : 'hint')); $('hintAd').classList.toggle('hidden', !ad);
   const sh = $('sHint'); sh.disabled = hb.disabled; sh.innerHTML = (ad ? AD_ICON : '') + tr('hint');
   $('hUndo').disabled = G.solved || !G.hist.length || tut; $('sUndo').disabled = $('hUndo').disabled;
   const [n, m] = placedCount(), sl = $('sideLeft'), sv = n + '<small>/' + m + '</small>';
@@ -4670,6 +4715,11 @@ function refreshEq() {
 }
 // ---------- menu ----------
 let menuWarm = false;
+// a hard day, for a player who has balanced no daily and few lessons and has not started today's: a lesson comes first
+function lessonFirst(d) {
+  const cont = save.cur && save.cur.mode === 'daily' && save.cur.date === d.date;
+  return !save.daily.hist[d.date] && !cont && ['thu', 'fri', 'sat', 'sun'].includes(d.tier) && lessonsDone() < 4 && !save.daily.solved;
+}
 function showMenu() {
   G.P = null; G.mode = null; tutStep = -1; G.drag = null; parts.length = 0; fx.length = 0;
   $('menuTag').textContent = pick(TXT.tag);
@@ -4681,7 +4731,7 @@ function showMenu() {
   pill.textContent = done ? tr('dailyDone') : cont ? tr('dailyCont') : tr('dailyNew');
   $('mPractice').textContent = tr('practice'); $('mArchive').textContent = tr('archive');
   const ld = lessonsDone(); $('mLessons').innerHTML = '<span>' + esc(tr('lessons')) + '</span><small class="cnt">' + ld + ' / 12</small>' + (ld < 12 ? '<span class="pill">' + (ld ? tr('dailyCont') : tr('dailyNew')) + '</span>' : '');
-  menuWarm = !done && !cont && ['thu', 'fri', 'sat', 'sun'].includes(d.tier) && ld < 4 && !save.daily.solved;
+  menuWarm = lessonFirst(d);
   const wbar = '<span class="weekbar">' + [1, 2, 3, 4, 5, 6, 0].map((w, i) => '<i class="' + (i <= ((d.wd + 6) % 7) ? 'on' : '') + '"></i>').join('') + '</span>';
   $('mDailySub').innerHTML = esc($('mDailySub').textContent) + wbar;
   if (menuWarm) {
@@ -4726,7 +4776,7 @@ function showArchive() {
   const g = $('dayGrid'), today = localDate(); let h = '';
   for (let i = 1; i <= 7; i++) {
     const d = dailyInfo(addDays(today, -i)), rec = save.daily.hist[d.date] || save.archive.done[d.date], locked = ad && !rec && !save.archive.opened[d.date];
-    h += '<button data-date="' + d.date + '" class="' + (rec ? 'done' : '') + '">' + (locked ? LOCK_ICON : '') + tr('wdShort')[d.wd] + '<b>' + d.num + '</b><small>' + (rec ? fmtTime(rec.t) : i === 1 ? tr('yesterday') : fmtDate(d.date)) + '</small></button>';
+    h += '<button data-date="' + d.date + '" class="' + (rec ? 'done' : '') + '">' + (locked ? AD_TAG : '') + tr('wdShort')[d.wd] + '<b>' + d.num + '</b><small>' + (rec ? fmtTime(rec.t) : i === 1 ? tr('yesterday') : fmtDate(d.date)) + '</small></button>';
   }
   g.innerHTML = h;
   for (const b of g.querySelectorAll('[data-date]')) b.onclick = () => {
@@ -4804,9 +4854,10 @@ function showSettings() {
   const r = $('oRestart'); if (r) r.onclick = () => { Snd.click(); restartPuzzle(); };
   const w = $('oWipe'); if (w) w.onclick = () => { Snd.click(); showWipe(); };
   const hq = $('oHelp'); if (hq) hq.onclick = () => { Snd.click(); showHelp(); };
-  const q = $('oQuit'); if (q) q.onclick = () => { Snd.click(); if (G.mode === 'tutorial') finishTutorial(); else saveProgress(); showMenu(); };
+  const q = $('oQuit'); if (q) q.onclick = quitToMenu;
   showScreen('scrSettings');
 }
+function quitToMenu() { Snd.click(); if (G.mode === 'tutorial') finishTutorial(); else saveProgress(); showMenu(); }
 function showWipe() {   // Start over: the confirmation; the reset happens in place (no reload) and keeps the settings
   $('tSettings').textContent = tr('wipeQ');
   $('settingsBody').innerHTML = '<p class="note" style="margin:4px 0 14px;font-style:normal">' + tr('wipeNote') + '</p><div class="col"><button class="btn" id="oWipeYes">' + tr('wipeYes') + '</button><button class="btn ghost" id="oWipeNo">' + tr('cancel') + '</button></div>';
@@ -4819,14 +4870,14 @@ function restartWith(s) {
   tutStep = -1; $('hint').classList.add('hidden'); $('sideTut').classList.add('hidden'); $('skipTut').classList.add('hidden'); $('tutHand').classList.remove('show');
   G.P = null; G.mode = null;
   adoptSave(s); writeSave(); applyMute();
-  if (!save.tutorial) startTutorial(); else showMenu();
+  openGame();
 }
 // The SDK answered after the game had started on local storage: keep whichever save holds more progress.
 function onLateSdk() {
   if (!saveLoaded) return;   // boot has not read the save yet: it reads it from the SDK now
   Platform.gameplay = false;   // the SDK has not heard of the running session yet: syncGameplay() announces it
+  const stored = readSave();   // read first: saving the mobile in progress writes over it
   if (G.P && !G.solved && G.mode !== 'tutorial') saveProgress();
-  const stored = readSave();
   if (stored && progressOf(stored) > progressOf(save)) restartWith(stored); else { writeSave(); syncGameplay(); }
 }
 function restartPuzzle() {
@@ -4840,6 +4891,11 @@ function queueRuleCards() {
   ruleQueue = G.rules.filter(k => RULE_CARD[k] && !save.rules[k]);
   if (G.mode === 'tutorial') ruleQueue = [];
   nextRuleCard();
+}
+// A mobile that opened by itself tells its new rules in a toast: a card would hold the player before the first move. They stay unmet, so their cards come with the next mobile the player picks.
+function tellNewRules() {
+  const fresh = G.rules.filter(k => RULE_CARD[k] && !save.rules[k]);
+  if (fresh.length) toast(tr('newRule') + ': ' + fresh.map(k => tr(RULE_TXT[k])).join(' ').replace(/<[^>]+>/g, ''), 6);
 }
 function nextRuleCard() {
   const rc = $('ruleCard');
@@ -4899,16 +4955,18 @@ function showResult(res) {
   h += '</div>';
   p.innerHTML = h;
   const bind = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  // a button that starts the next puzzle from this card is a natural pause: a midgame first when one is due
+  const next = fn => () => { Snd.click(); if (midgameOk()) Platform.ad('midgame', fn); else fn(); };
   bind('rMenu', () => { Snd.click(); showMenu(); });
   bind('rPractice', () => { Snd.click(); showPractice(); });
   bind('rArchive', () => { Snd.click(); showArchive(); });
   bind('rGallery', () => { Snd.click(); showGallery(); });
-  bind('rDaily', () => { Snd.click(); startDaily(); });
+  bind('rDaily', next(() => startDaily()));
   bind('rLessons', () => { Snd.click(); showLessons(); });
-  bind('rLesson1', () => { Snd.click(); startLesson(0); });
-  bind('rArchDay', () => { Snd.click(); startArchive($('rArchDay').dataset.date); });
-  bind('rNextLesson', () => { Snd.click(); startLesson(res.idx + 1); });
-  bind('rNext', () => { Snd.click(); const go = () => startPractice(res.size); if (midgameOk()) Platform.ad('midgame', go); else go(); });
+  bind('rLesson1', next(() => startLesson(0)));
+  bind('rArchDay', next(() => startArchive($('rArchDay').dataset.date)));
+  bind('rNextLesson', next(() => startLesson(res.idx + 1)));
+  bind('rNext', next(() => startPractice(res.size)));
   bind('rCopy', () => copyText(shareText(res), $('shareTxt')));
   bind('rShare', () => { try { navigator.share({ text: shareText(res) }).catch(() => {}); } catch (e) { /* ignore */ } });
   showScreen('scrResult');
@@ -4957,7 +5015,7 @@ function bindUI() {
   $('mHelp').onclick = () => { Snd.click(); showHelp(); };
   $('mSettings').onclick = () => { Snd.click(); showSettings(); };
   $('btnMute').onclick = () => { setMuted(!save.muted); Snd.click(); };
-  $('hBack').onclick = () => { Snd.click(); if (G.mode === 'tutorial') { skipTutorial(); return; } saveProgress(); showMenu(); };
+  $('hBack').onclick = quitToMenu;
   $('hHelp').onclick = () => { Snd.click(); showHelp(); };
   $('hMenu').onclick = () => { Snd.click(); showSettings(); };
   $('hUndo').onclick = () => undo(); $('sUndo').onclick = () => undo();
@@ -4967,9 +5025,34 @@ function bindUI() {
   $('zoomBtn').onclick = () => { Snd.click(); hushBubble(); if (VIEW.z > 1.001) resetView(true); else zoomToRod(G.rod >= 0 ? G.rod : 0); };
 }
 // ---------- starting puzzles ----------
+// Opens the save straight into play, with no screen or card before the mobile: the tutorial, else the mobile left with work on it, else the next one.
+let opening = false;   // the mobile being launched opens by itself
+function openGame() {
+  if (!save.tutorial) { startTutorial(); return; }
+  showScreen(null); opening = true;
+  if (!resumeLeft()) startNext();
+  opening = false;
+}
+// Today's mobile until it is balanced (a lesson first when the menu offers one), the next lesson, then a practice mobile of the hardest size balanced.
+function startNext() {
+  const d = dailyInfo(), lesson = lessonNext();
+  if (!save.daily.hist[d.date] && !lessonFirst(d)) startDaily();
+  else if (lesson < 12) startLesson(lesson);
+  else startPractice(['g', 'l', 'm', 's'].find(s => save.practice.best[s]) || 's');
+}
+// Back to the mobile in progress in its own mode, if the player did anything on it and it can still be played (a daily only on its day).
+function resumeLeft() {
+  const c = save.cur; if (!touched(c)) return false;
+  if (c.mode === 'daily' && c.date === localDate() && !save.daily.hist[c.date]) startDaily();
+  else if (c.mode === 'archive') startArchive(c.date);
+  else if (c.mode === 'lesson' && c.idx < 12) startLesson(c.idx);
+  else if (c.mode === 'practice') resumePractice();
+  else return false;
+  return true;
+}
 function showBusy(on) { $('busy').classList.toggle('hidden', !on); $('busyTxt').textContent = tr('busy'); }
 function launch(mode, opts, extra, sync) {
-  const t0 = performance.now(); let shown = false;
+  const t0 = performance.now(), byItself = opening; let shown = false;
   const busyT = setTimeout(() => { shown = true; showBusy(true); }, 120);
   frozenInput = true;
   genPuzzle(opts, P => {
@@ -4979,7 +5062,7 @@ function launch(mode, opts, extra, sync) {
     if (r && r.key !== extra.key) extra.restore = null;
     newGame(mode, P, Object.assign({}, extra, extra.restore ? { place: extra.restore.place, time: extra.restore.time, hints: extra.restore.hints } : {}));
     $('bubble').classList.remove('show'); CUR.sayT = 0;
-    dropInFx(); showScreen(null); saveProgress(); queueRuleCards();
+    dropInFx(); showScreen(null); saveProgress(); if (byItself) tellNewRules(); else queueRuleCards();
     if (!extra.restore && mode !== 'tutorial') setTimeout(() => { if (G.P && !G.solved && !screen) curatorSay(mode === 'daily' && save.visits > 1 ? 'back' : 'hello', 'pleased', 3.2); }, 500);
     Snd.hang();
     if (DEBUG && window.CW && window.CW.onStart) window.CW.onStart(performance.now() - t0);
@@ -5349,9 +5432,10 @@ async function boot() {
   if (q.get('date') && /^\d{4}-\d{2}-\d{2}$/.test(q.get('date'))) dateOverride = q.get('date');
   loadSave();
   const today = localDate(); if (save.lastVisit !== today) { save.visits = (save.visits | 0) + 1; save.lastVisit = today; writeSave(); }
-  Snd.init(); applyMute(); bindUI(); genWorker = makeWorker(); checkAdblock(); pregen();
+  Snd.init(); applyMute(); bindUI(); genWorker = makeWorker(); checkAdblock();
   loadingDone();
-  if (!save.tutorial && !q.has('menu')) startTutorial(); else showMenu();
+  if (q.has('menu')) showMenu(); else openGame();
+  pregen();   // after the mobile that opens: it is made first
   cv.focus();
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   if (DEBUG) window.CW = {

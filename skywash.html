@@ -118,14 +118,6 @@ button { font-family: 'SW Sans', system-ui, sans-serif; cursor: pointer; }
 .btn .k { display: block; font-size: calc(11px * var(--ui)); font-weight: 700; opacity: .8; }
 .row { display: flex; gap: calc(10px * var(--ui)); }
 .row > * { flex: 1; }
-/* title */
-#title { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(16px * var(--ui)) 0 calc(28px * var(--ui)); pointer-events: none; }
-#title .bot { display: flex; flex-direction: column; align-items: center; }
-#title > * { pointer-events: auto; }
-#logo { width: min(600px, 86vw, 120vh); height: auto; }
-#playBtn { width: auto; min-width: calc(220px * var(--ui)); font-size: calc(34px * var(--ui)); padding: calc(12px * var(--ui)) calc(40px * var(--ui)); margin-top: calc(14px * var(--ui)); }
-#titleSub { display: flex; gap: calc(10px * var(--ui)); margin-top: calc(6px * var(--ui)); }
-#titleSub .btn { width: auto; }
 /* inspection clipboard */
 @media (min-aspect-ratio: 5/4) { #scrResult { justify-content: flex-end; padding-right: 3vw; } }
 #clip { position: relative; width: min(560px, 96vw); background: #c99a62; border: calc(3px * var(--ui)) solid var(--ink); border-radius: calc(20px * var(--ui)); padding: calc(34px * var(--ui)) calc(14px * var(--ui)) calc(14px * var(--ui)); box-shadow: 0 calc(6px * var(--ui)) 0 var(--ink); max-height: 96vh; overflow: auto; }
@@ -242,7 +234,6 @@ body.gouache #mapBar { border-top: none; background: #4d5466 var(--tex); backgro
   <div id="coach" class="hidden"><span id="coachTx"></span><button class="skip" id="skipTut"></button></div>
 </div>
 <div id="hand" class="hidden"><canvas width="128" height="128"></canvas></div>
-<div id="title" class="hidden"><canvas id="logo" width="1280" height="420"></canvas><div class="bot"><button class="btn go" id="playBtn"></button><div id="titleSub"></div></div></div>
 <div class="scr hidden" id="scrResult"><div id="clip"><div id="clipPaper"></div></div></div>
 <div class="scr hidden dimbg" id="scrPause"><div class="sheet" id="setSheet"></div></div>
 <div class="scr hidden dimbg" id="scrConfirm"><div class="sheet" id="confSheet"></div></div>
@@ -5057,6 +5048,7 @@ const defaultSave = () => ({
 });
 const save = defaultSave();
 let saveLoaded = false, saveGen = 0;
+let untouched = false;   // the game opened this job itself and the player has done nothing yet: nothing is written
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const cnt = n => (isFinite(n) && n > 0 ? Math.floor(n) : 0);
 function readSave() {
@@ -5086,7 +5078,7 @@ function migrateSave(s) {
 }
 function adoptSave(s) { const d = migrateSave(s); for (const k of Object.keys(save)) delete save[k]; Object.assign(save, d); saveLoaded = true; saveGen++; applyGear(); }
 function loadSave() { adoptSave(readSave()); }
-function writeSave() { if (NOSAVE || !saveLoaded) return; save.last = localDate(); try { Store.set(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } }
+function writeSave(always) { if (NOSAVE || !saveLoaded || pendingAdopt || (untouched && !always)) return; save.last = localDate(); try { Store.set(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ } }
 // how far a save has got: jobs done first, then the album, money earned, the tutorial
 function saveProgress(s) {
   if (!isObj(s)) return -1;
@@ -6893,11 +6885,11 @@ drawStreetLife = g => {
 };
 
 // =====================================================================
-// 19. UI: title (the live facade behind a sticker logo and one big Play), HUD (job tag, cash, mute, menu), the bucket
-//     of tools, the rope grip, the coach tag + pointing hand, the inspection clipboard with the facade photo, settings,
+// 19. UI: what the game opens on (straight onto the glass, no title), HUD (job tag, cash, mute, menu), the bucket of
+//     tools, the rope grip, the coach tag + pointing hand, the inspection clipboard with the facade photo, settings,
 //     Start over, and adopting a richer save from a late SDK.
 // =====================================================================
-let screen = 'title', paused = false;
+let screen = 'boot', paused = false;
 const SCREENS = ['scrResult', 'scrPause', 'scrConfirm', 'scrInfo'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
@@ -6907,7 +6899,6 @@ function syncGameplay() { setGameplay(screen === 'play' && job && (job.state ===
 function syncHud() {
   const play = screen === 'play' && job;
   $('hud').classList.toggle('hidden', !play);
-  $('title').classList.toggle('hidden', screen !== 'title' || booting);
   const wash = play && job.state === 'wash' && !paused;
   $('bucket').classList.toggle('hidden', !wash);
   $('grip').classList.toggle('hidden', !wash);
@@ -6916,33 +6907,16 @@ function syncHud() {
   refreshPocket();
   syncGameplay();
 }
-// ---------- the sticker logo ----------
-function showTitle() {
-  screen = 'title'; paused = false;
-  if (!job || job.B.id !== firstJobId()) startJob(BUILDING_BY_ID[firstJobId()] || BUILDINGS[0]);
-  drawLogo($('logo'));
-  $('playBtn').textContent = T('Play');
-  const sub = $('titleSub'); sub.innerHTML = '';
-  if (save.tut >= 1) {
-    const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = label; b.onclick = () => { SND.init(); SND.play('ui_click'); fn(); }; sub.appendChild(b); };
-    mk(T('City map'), '', () => showMap());
-    mk(T('Window of the Day'), 'sky', () => startDaily(localDate()));
-    $('playBtn').textContent = T('Next job');
-  }
-  showScreen(null);
-  syncHud();
+// ---------- opening ----------
+// what the game opens on (at boot, after Start over, on a richer save that arrived late): the first shift, the next
+// building, or, with the career done, today's Window of the Day until it is played. Opening costs nothing (untouched)
+function openGame() {
+  const today = localDate();
+  untouched = true;
+  if (save.tut >= 1 && save.daily.date !== today && BUILDINGS.every(b => save.done[b.id])) startDaily(today);
+  else startJobUI(BUILDING_BY_ID[nextJobId()]);
 }
-function firstJobId() { return save.tut < 1 ? 'pro' : nextJobId(); }
-function nextJobId() { for (const b of BUILDINGS) if (!save.done[b.id]) return b.id; const all = BUILDINGS.filter(b => b.id !== 'pro'); return all[Math.floor((Date.now() / 864e5) % all.length)].id; }
-function pressPlay() {
-  SND.init();
-  if (screen !== 'title') return;
-  SND.play('ui_click');
-  if (save.tut >= 1 && job && job.B.id !== nextJobId()) { startJobUI(BUILDING_BY_ID[nextJobId()]); return; }
-  screen = 'play';
-  syncHud(); hudRefresh();
-  if (job.tut) tutStart(); else jobIntro();
-}
+function nextJobId() { if (save.tut < 1) return 'pro'; for (const b of BUILDINGS) if (!save.done[b.id]) return b.id; const all = BUILDINGS.filter(b => b.id !== 'pro'); return all[Math.floor((Date.now() / 864e5) % all.length)].id; }
 // ---------- HUD ----------
 function floorLabel(B, fi) { return B.floors - fi; }
 function hudRefresh() {
@@ -7119,8 +7093,8 @@ function startJobUI(B, o) {
   jobIntro();
 }
 function jobIntro() {
-  if (!job || job.tut) return;
-  if (job.giftNew) setTimeout(() => giftMoment(job.giftNew), 500);
+  if (job.tut) { tutStart(); return; }
+  if (job.giftNew && !untouched) setTimeout(() => giftMoment(job.giftNew), 500);
   else if (job.teach) setTimeout(() => { if (job && screen === 'play') teachShow(job); }, 600);
   else coachJobLine();
 }
@@ -7152,6 +7126,7 @@ function showSettings() {
   const S = $('setSheet');
   S.innerHTML = '<h2>' + esc(paused ? T('Paused') : T('Settings')) + '</h2>' +
     (paused ? '<button class="btn go" id="sResume">' + esc(T('Resume')) + '</button>' : '') +
+    (paused && save.tut >= 1 ? '<div class="row"><button class="btn" id="sMap">' + esc(T('City map')) + '</button>' + (job.daily ? '' : '<button class="btn sky" id="sDaily">' + esc(T('Window of the Day')) + '</button>') + '</div>' : '') +
     '<button class="btn" id="sSound">' + esc(save.muted ? T('Sound: off') : T('Sound: on')) + '</button>' +
     '<button class="btn" id="sShake">' + esc(save.shake ? T('Screen shake: on') : T('Screen shake: off')) + '</button>' +
     '<button class="btn" id="sAuto">' + esc(save.autoTool ? T('Automatic tool switch: on') : T('Automatic tool switch: off')) + '</button>' +
@@ -7160,6 +7135,8 @@ function showSettings() {
     '<button class="btn red small" id="sStartOver">' + esc(T('Start over')) + '</button>';
   showScreen('scrPause');
   if ($('sResume')) $('sResume').onclick = () => { SND.play('ui_click'); resumeGame(); };
+  if ($('sMap')) $('sMap').onclick = () => { SND.play('ui_click'); showMap(); };
+  if ($('sDaily')) $('sDaily').onclick = () => { SND.play('ui_click'); startDaily(localDate()); };
   if ($('sRestart')) $('sRestart').onclick = () => { SND.play('ui_click'); startJobUI(job.B, job.o); };
   $('sSound').onclick = () => { setMuted(!save.muted); SND.play('ui_click'); showSettings(); };
   $('sShake').onclick = () => { save.shake = !save.shake; writeSave(); SND.play('ui_click'); showSettings(); };
@@ -7177,17 +7154,19 @@ function showStartOver() {
 }
 function restartWith(s) {
   clearInput(); hideCoach(); paused = false;
-  adoptSave(s); writeSave(); applyMute();
-  job = null; showTitle();
-  syncGameplay();
+  pendingAdopt = null; adoptSave(s); writeSave(); applyMute();
+  for (const id of ['scrMap', 'scrVan', 'scrAlbum']) $(id).classList.add('hidden');
+  openGame();
 }
 let pendingAdopt = null;
 function onLateSdk() {
   if (!saveLoaded) return;
   Platform.gameplay = false;
-  const stored = readSave();
-  if (stored && saveProgress(stored) > saveProgress(save)) { if (screen === 'play' && job && job.state !== 'street') pendingAdopt = stored; else restartWith(stored); }
-  else { writeSave(); syncGameplay(); }
+  const stored = readSave(), more = stored ? saveProgress(stored) - saveProgress(save) : 0;
+  // a job nobody has touched gives way at once (and stays paused if it was); a job in hand is finished first (frame)
+  if (more > 0) { if (untouched) { const held = paused; restartWith(stored); if (held) pauseGame(); } else pendingAdopt = stored; }
+  else writeSave(more < 0);
+  syncGameplay();
 }
 
 // =====================================================================
@@ -7211,10 +7190,12 @@ function showMap() {
   mk(T('Album'), Object.keys(save.album).length + ' / ' + VIGS.length, '', showAlbum);
   const today = localDate(), dd = save.daily;
   mk(T('Window of the Day'), dd.date === today && dd.best ? T('best {s}', { s: fmtMoney(dd.best) }) : T('new today'), 'sky', () => startDaily(today));
-  mk(T('Back'), '', '', () => { $('scrMap').classList.add('hidden'); showTitle(); });
+  mk(T('Back'), '', '', backToWork);
   drawMap();
-  syncHud();
+  syncHud(); quietBeds();
 }
+// Back from the map: to the job left on the glass, or else to the next one
+function backToWork() { hideMap(); if (job.state === 'street') startJobUI(BUILDING_BY_ID[nextJobId()]); else { screen = 'play'; resumeGame(); } }
 function hideMap() { $('scrMap').classList.add('hidden'); }
 // drawMap: the illustrated skyline lives in 51b-map.js
 function mapClick(e) {
@@ -7249,7 +7230,7 @@ function showJobCard(B) {
   el.classList.remove('hidden');
   if ($('jcGo')) $('jcGo').onclick = () => { SND.play('ui_click'); hideMap(); startJobUI(B); };
   if ($('jcCalm')) $('jcCalm').onclick = () => { Platform.ad('rewarded', ok => { if (ok) { hideMap(); startJobUI(B, { calm: true }); toast(T('Calm air for this job.')); } }); };
-  if ($('jcSkip')) $('jcSkip').onclick = () => { SND.play('ui_click'); save.done[B.id] = { grade: 'redo', shine: 0, time: 0, tips: 0, best: 0, skipped: 1 }; delete save.fails[B.id]; writeSave(); showMap(); };
+  if ($('jcSkip')) $('jcSkip').onclick = () => { SND.play('ui_click'); save.done[B.id] = { grade: 'redo', shine: 0, time: 0, tips: 0, best: 0, skipped: 1 }; delete save.fails[B.id]; writeSave(); if (job.B.id === B.id) job.state = 'street'; showMap(); };
   $('jcClose').onclick = () => { SND.play('ui_click'); el.classList.add('hidden'); };
 }
 // ---------- the van ----------
@@ -7653,47 +7634,10 @@ function drawMap() {
   MAP.scroll = wrap.scrollLeft;
 }
 // =====================================================================
-// 19c. LOGO AND POINTER: the logo painted in cobalt with a cream light on the upper edges of the letters, on a soft
-//      painted cream cloud; the tutorial pointer is a fat painted arrow (no drawn hand); the grain for the CSS skin.
+// 19c. POINTER AND GRAIN: the tutorial pointer is a fat painted arrow (no drawn hand); the grain for the CSS skin.
 // =====================================================================
 function lookUiInit() {
   try { document.documentElement.style.setProperty('--tex', 'url(' + grainTexture().toDataURL('image/png') + ')'); } catch (e) { /* no texture is fine */ }
-}
-// fit the word to the canvas; returns { fs, xs: centre x of each letter, y }
-function logoLayout(g, W, H, font, txt, track) {
-  let fs = 220; const f = s => s + 'px ' + font;
-  g.font = f(fs);
-  const width = () => { let w = 0; for (const ch of txt) w += g.measureText(ch).width + fs * track; return w - fs * track; };
-  while (width() > W * 0.84 && fs > 40) { fs -= 6; g.font = f(fs); }
-  const xs = []; let x = (W - width()) / 2;
-  for (const ch of txt) { const w = g.measureText(ch).width; xs.push(x + w / 2); x += w + fs * track; }
-  return { fs, xs, y: H * 0.54 };
-}
-function drawLogo(c) {
-  const g = c.getContext('2d'), W = c.width, H = c.height; g.clearRect(0, 0, W, H);
-  const txt = 'SKYWASH';
-  const L = logoLayout(g, W, H, "'SW Sign'", txt, 0.01);
-  const R = mulberry32(5);
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  // a soft painted cloud of cream behind the word, so it reads on any wall
-  g.save(); g.shadowColor = 'rgba(255,246,226,0.95)'; g.shadowBlur = L.fs * 0.25; g.fillStyle = 'rgba(255,246,226,0.9)';
-  for (let i = 0; i < txt.length; i++) { g.beginPath(); g.ellipse(L.xs[i], L.y + (R() - 0.5) * 8, L.fs * 0.5, L.fs * 0.5, 0, 0, TAU); g.fill(); }
-  g.restore();
-  [...txt].forEach((ch, i) => {
-    g.save(); g.translate(L.xs[i], L.y + Math.sin(i * 1.7) * L.fs * 0.02); g.rotate(Math.sin(i * 2.3) * 0.03);
-    g.font = '800 ' + L.fs + "px 'SW Sign'";
-    g.shadowColor = 'rgba(40,40,110,0.3)'; g.shadowBlur = 8; g.shadowOffsetX = 2; g.shadowOffsetY = 5;
-    const gr = g.createLinearGradient(-L.fs * 0.3, -L.fs * 0.45, L.fs * 0.2, L.fs * 0.45);
-    gr.addColorStop(0, '#7fb2ee'); gr.addColorStop(0.35, '#3f7fd6'); gr.addColorStop(1, '#23409a');
-    g.fillStyle = gr; g.fillText(ch, 0, 0);
-    g.shadowColor = 'transparent';
-    g.globalCompositeOperation = 'source-atop';
-    for (let k = 0; k < 7; k++) { const y = -L.fs * 0.4 + R() * L.fs * 0.8; gouStroke(g, -L.fs * 0.6, y, L.fs * 0.6, y + (R() - 0.5) * 10, 3 + R() * 6, R() < 0.5 ? 'rgba(255,250,235,0.18)' : 'rgba(20,30,90,0.16)', R); }
-    gouStroke(g, -L.fs * 0.8, -L.fs * 0.04 - i * 2, L.fs * 0.8, -L.fs * 0.2 - i * 2, L.fs * 0.1, 'rgba(240,248,255,0.7)', R);
-    g.globalCompositeOperation = 'source-over';
-    g.restore();
-  });
-  grainCanvas(c, 1, 2);
 }
 function paintHand() {
   const c = $('hand').querySelector('canvas'), g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 128, 128); g.scale(2, 2);
@@ -7706,10 +7650,11 @@ function paintHand() {
 
 // =====================================================================
 // 20. INPUT: pointer on the glass (mouse and touch alike: one active pointer), keys (1/2/3 tools, S/Down drop a floor,
-//     M mute, Esc/P pause, Enter/Space on the title), wheel never scrolls the page.
+//     M mute, Esc/P pause), wheel never scrolls the page.
 // =====================================================================
 const keys = {};
 function clearInput() { for (const k in keys) keys[k] = false; if (ptr.down) { ptr.down = false; if (ptr.onGlass) toolUp(false); ptr.onGlass = false; } GRIP.drag = false; GRIP.pull = 0; }
+for (const k of ['pointerdown', 'keydown', 'wheel', 'click']) window.addEventListener(k, () => { untouched = false; }, true);
 const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'PageUp', 'PageDown', 'Home', 'End']);
 window.addEventListener('keydown', e => {
   SND.init();
@@ -7719,7 +7664,6 @@ window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyM') setMuted(!save.muted);
   if (e.code === 'Escape' || e.code === 'KeyP') { if (screen === 'play' && !paused && $('scrResult').classList.contains('hidden')) pauseGame(); else if (paused) resumeGame(); }
-  if ((e.code === 'Enter' || e.code === 'Space') && screen === 'title' && !onBtn) { e.preventDefault(); pressPlay(); }
   if (screen === 'play' && job && !paused) {
     const tools = BUCKET_TOOLS();
     if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { const t = tools[+e.code.slice(5) - 1]; if (t) { setTool(t, true); buildBucket(); SND.play('ui_click'); } }
@@ -7760,7 +7704,6 @@ cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lif
 // 21. LOOP, LAYOUT, EVENTS, BOOT, DEBUG. Fixed 1/120 s simulation with an accumulator (the same at 60/144/165 Hz);
 //     job events become sounds, particles and the washer's reactions. ?debug exposes window.SW (sim, starters, bot).
 // =====================================================================
-let booting = false;
 let lastFrameT = performance.now(), acc = 0, frameN = 0, gameT = 0;
 function resize() {
   VW = window.innerWidth; VH = window.innerHeight; DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -7852,7 +7795,7 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - lastFrameT) / 1000)); lastFrameT = now; frameN++;
   if (document.hidden || window.__gallery) return;
   gameT += dt;
-  const live = job && !paused && !Platform.adBusy;
+  const live = job && !paused && screen !== 'map' && !Platform.adBusy;
   if (live) {
     acc += dt; let n = 0;
     while (acc >= STEP && n < 10) { jobStep(STEP); acc -= STEP; n++; }
@@ -7862,8 +7805,8 @@ function frame(now) {
     fxStep(dt); washerUpdate(dt); streetStep(dt, job.B); lifeStep(dt);
     handleEvents(dt);
     if (screen === 'play') { tutUpdate(); if (frameN % 10 === 0) hudRefresh(); }
-    if (pendingAdopt && (job.state === 'street' || screen !== 'play')) { const s = pendingAdopt; pendingAdopt = null; restartWith(s); }
   }
+  if (pendingAdopt && !paused && !Platform.adBusy && (job.state === 'street' || screen !== 'play')) restartWith(pendingAdopt);
   camStep(dt);
   renderWorld(gameT);
   if (screen === 'play' && job && job.state === 'wash') drawGrip(dt);
@@ -7880,7 +7823,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function localizeStatic() {
   $('btnMenu').setAttribute('aria-label', T('Menu')); $('btnMute').setAttribute('aria-label', T('Sound'));
-  $('playBtn').textContent = T('Play'); $('skipTut').textContent = T('Skip tutorial');
+  $('skipTut').textContent = T('Skip tutorial');
 }
 async function boot() {
   try { await document.fonts.load("60px 'SW Sign'"); await document.fonts.load("700 20px 'SW Sans'"); await document.fonts.load("20px 'SW Hand'"); } catch (e) { /* embedded; fine either way */ }
@@ -7889,22 +7832,20 @@ async function boot() {
   resize(); window.addEventListener('resize', resize);
   paintHand(); gripInit();
   $('mapCv').addEventListener('click', mapClick);
-  // the facade shows (logo, no Play yet) while the SDK answers; the save is read after that
-  booting = true; startJob(BUILDING_BY_ID.pro); screen = 'title'; syncHud();
+  // the facade shows while the SDK answers; the save is read after that
+  startJob(BUILDING_BY_ID.pro); syncHud();
   requestAnimationFrame(t => { lastFrameT = t; frame(t); });
   try { await initPlatform(); } catch (e) { Platform.sdk = null; }
-  booting = false;
   window.addEventListener('pagehide', () => writeSave());
   LANG = pickLang(new URLSearchParams(location.search).get('lang') || sdkLocale());
   document.documentElement.lang = LANG;
   localizeStatic();
   loadSave(); applyMute(); checkAdblock();
-  $('playBtn').onclick = () => pressPlay();
   $('btnMute').onclick = () => { SND.init(); setMuted(!save.muted); };
   $('btnMenu').onclick = () => { SND.init(); SND.play('ui_click'); pauseGame(); };
   $('skipTut').onclick = () => { SND.play('ui_click'); skipTutorial(); };
-  job = null; showTitle();
   loadingDone();
+  openGame();
   cv.focus();
   if (DEBUG) window.SW = makeDebug();
 }
@@ -7913,7 +7854,7 @@ function makeDebug() {
   const D = {
     save, RIG, CAM, TOOL, VIGS, BUILDINGS, DISTRICTS, get job() { return job; }, get screen() { return screen; }, get LANG() { return LANG; },
     startJob: (id, o) => { startJobUI(BUILDING_BY_ID[id] || BUILDINGS[0], o || {}); return D.state(); },
-    play: () => pressPlay(), readSave, saveProgress, restartWith, onLateSdk, inspect, showInspection, setTool,
+    openGame, readSave, saveProgress, restartWith, onLateSdk, inspect, showInspection, setTool,
     // advance the simulation by s seconds with the current input, then draw one frame
     sim(s) { const n = Math.round(s / STEP); for (let i = 0; i < n; i++) { if (!job) break; jobStep(STEP); if (job.state === 'up') jobUpdateUp(STEP); if (job.state === 'street') break; } handleEvents(s); fxStep(1 / 60); washerUpdate(1 / 60); camStep(1); renderWorld(gameT); return D.state(); },
     state() { if (!job) return null; const row = curRow(); return { b: job.B.id, state: job.state, ri: job.ri, di: job.di, t: +job.t.toFixed(2), tool: TOOL.cur, panes: row ? row.panes.map(P => ({ clean: +P.clean.toFixed(3), streak: +P.streakLen.toFixed(1), spark: P.sparkling, soap: +(P.soapFrac || 0).toFixed(3), noticed: P.vig.noticed })) : [] }; },
@@ -8432,7 +8373,6 @@ Object.assign(I18N.es, {
 "Pigeons": "Palomas",
 "Pigeons! Tap them before they hit your clean glass": "\u00A1Palomas! T\u00F3calas antes de que ensucien tu vidrio limpio",
 "Plant whisperer": "Le habla a las plantas",
-"Play": "Jugar",
 "Pollen": "Polen",
 "Portrait of a washer": "Retrato de un limpiavidrios",
 "Practice dive": "Clavado de pr\u00E1ctica",
@@ -8962,7 +8902,6 @@ Object.assign(I18N.pt, {
 "Pigeons": "Pombos",
 "Pigeons! Tap them before they hit your clean glass": "Pombos! Toque neles antes que sujem seu vidro limpo",
 "Plant whisperer": "Conversa com plantas",
-"Play": "Jogar",
 "Pollen": "P\u00F3len",
 "Portrait of a washer": "Retrato de um limpador de janelas",
 "Practice dive": "Mergulho de treino",

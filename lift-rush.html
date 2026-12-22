@@ -878,7 +878,8 @@ function planShift(challenge) {
   plan.goals = makeGoals(plan);
   return plan;
 }
-function startShift(plan) {
+// opening: the game has just loaded straight into this shift, so a short banner stands in for the event card and nothing is saved yet
+function startShift(plan, opening) {
   plan = plan || planShift(false);
   G.plan = plan;
   G.shiftNo = SAVE.shifts + 1;
@@ -899,7 +900,8 @@ function startShift(plan) {
   G.scene = 'play';
   let seen = false;
   for (const id of G.mods) if (!SAVE.seenMods.includes(id)) { SAVE.seenMods.push(id); seen = true; }
-  if (seen) writeSave();
+  if (opening) { if (G.mods.length) { const m = MODS[G.mods[0]]; showBanner(m.name, m.short, m.color); } }
+  else if (seen) writeSave();
 }
 function restartShift() { sfx('click'); startShift(G.plan); }
 function clockRunning() { return !G.tutorial || G.tutorial.step >= 2; }
@@ -964,6 +966,7 @@ function clearTower() { // empty the tower behind the Results / HQ screens
 }
 function skipResults() { if (G.result && G.result.t < 2.9) G.result.t = 2.9; }
 function goTower() { G.scene = dailyBonusReady() ? 'daily' : 'tower'; G.sceneT = 0; sfx('click'); }
+function quitShift() { clearTower(); G.paused = false; goTower(); }   // from the pause: like Restart, the unfinished shift counts for nothing
 function leaveResults() { // the natural break between shifts: a midgame (cooldown permitting), then on to HQ
   const R = G.result;
   if (!R || R.leaving) return;
@@ -4199,8 +4202,9 @@ function drawRevive() { // out of hearts: optional rewarded "Continue" stacked o
 }
 function drawPause() {
   dim(0.5);
-  const u = Math.max(0.5, Math.min(L.ui, (L.H - 20) / 370, (L.W - 20) / 320));
-  const pw = 300 * u, ph = 366 * u, px = (L.W - pw) / 2, py = (L.H - ph) / 2, cx = L.W / 2;
+  const hq = SAVE.shifts > 0, dh = hq ? 428 : 366;   // no HQ before the first shift is done
+  const u = Math.max(0.5, Math.min(L.ui, (L.H - 20) / (dh + 4), (L.W - 20) / 320));
+  const pw = 300 * u, ph = dh * u, px = (L.W - pw) / 2, py = (L.H - ph) / 2, cx = L.W / 2;
   panel(px, py, pw, ph, { header: '#6a5486', headerH: 54 * u });
   outlinedText('Paused', cx, py + 28 * u, 26 * u, '#ffffff', '#3a2e4f', 4);
   text('Shift ' + G.shiftNo + '   |   ' + fmtClock(currentHour()), cx, py + 72 * u, 14 * u, C.inkSoft, 'center', '800');
@@ -4208,6 +4212,7 @@ function drawPause() {
   const bw = pw - 48 * u, bh = 52 * u, gap = 10 * u, bx = px + 24 * u;
   button('resume', bx, y, bw, bh, 'Resume', { color: C.btnOk, icon: 'play', fn: togglePause }); y += bh + gap;
   button('restart', bx, y, bw, bh, 'Restart Shift', { color: C.btn, icon: 'restart', fn: restartShift }); y += bh + gap;
+  if (hq) { button('hq', bx, y, bw, bh, 'Tower HQ', { color: '#e0a52a', icon: 'shaft', fn: quitShift }); y += bh + gap; }
   button('sound', bx, y, bw, bh, isMuted() ? 'Sound: Off' : 'Sound: On', { color: C.teal, icon: isMuted() ? 'mute' : 'sound', fn: toggleMute }); y += bh + gap;
   button('reset', bx, y, bw, bh, G.resetArm > 0 ? 'Tap again to erase!' : 'Reset Progress', { color: G.resetArm > 0 ? C.red : '#9c8ea3', fn: resetProgress });
   text('Keys:  P / Esc pause   |   M mute', cx, py + ph - 14 * u, 11 * u, C.inkSoft, 'center', '700');
@@ -4278,8 +4283,7 @@ async function boot() {
   SAVE = loadSave();
   applyMute();
   initRuntimeFromSave();
-  if (SAVE.shifts === 0) startShift();
-  else { G.pendingMod = randomMod(); G.scene = dailyBonusReady() ? 'daily' : 'tower'; G.bankDisp = SAVE.money; G.sceneT = 0; }
+  startShift(planShift(false), true);   // straight into the next shift; HQ, the daily bonus and the challenge wait after it (or in the pause)
   Platform.loadingStop();
   requestAnimationFrame((t) => { lastT = t; frame(t); });
 }
